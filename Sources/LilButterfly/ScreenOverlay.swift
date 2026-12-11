@@ -85,6 +85,10 @@ final class ScreenOverlay {
         window.orderOut(nil)
     }
 
+    /// Returns how the visit flew, or nil if this screen is busy. Pass a
+    /// previous `motion` to fly the same way again; `recordsAnswer` is off
+    /// for a repeat so one check-in is never logged twice.
+    @discardableResult
     func visit(
         message: String,
         pinnedAssetIndex: Int? = nil,
@@ -93,19 +97,21 @@ final class ScreenOverlay {
         actionTitle: String? = nil,
         onTapped: (() -> Void)? = nil,
         checkIn: CheckInContent? = nil,
-        withCompanion: Bool = false
-    ) {
-        guard !isBusy, let host = window.contentView else { return }
+        withCompanion: Bool = false,
+        motion: RoamingMotion? = nil,
+        recordsAnswer: Bool = true
+    ) -> RoamingMotion? {
+        guard !isBusy, let host = window.contentView else { return nil }
         isBusy = true
         visitID += 1
         let currentVisitID = visitID
 
-        let edge = ScreenEdge.allCases.randomElement()!
+        let edge = motion?.edge ?? ScreenEdge.allCases.randomElement()!
         let margin: CGFloat = 60
-        let rest = edge.restPoint(in: screenFrame, margin: margin, topSafeInset: topSafeInset)
+        let rest = motion?.rest ?? edge.restPoint(in: screenFrame, margin: margin, topSafeInset: topSafeInset)
         let off = edge.offscreenPoint(in: screenFrame, restX: rest.x, restY: rest.y, margin: margin)
 
-        let butterfly = ButterflyView(center: off, pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth)
+        let butterfly = ButterflyView(center: off, pinnedAssetIndex: motion?.assetIndex ?? pinnedAssetIndex, displayWidth: displayWidth)
         host.addSubview(butterfly)
 
         // The rare "a friend came along" visit: a second, purely decorative
@@ -119,7 +125,7 @@ final class ScreenOverlay {
         var companionOff: CGPoint = .zero
         if withCompanion {
             companionOff = edge.offscreenPoint(in: screenFrame, restX: companionRest.x, restY: companionRest.y, margin: margin)
-            let view = ButterflyView(center: companionOff, pinnedAssetIndex: nil, displayWidth: displayWidth * 0.85)
+            let view = ButterflyView(center: companionOff, pinnedAssetIndex: motion?.companionAssetIndex, displayWidth: displayWidth * 0.85)
             host.addSubview(view)
             companion = view
         }
@@ -245,6 +251,7 @@ final class ScreenOverlay {
             if let checkIn {
                 self.choiceWindows = CheckInControls.present(
                     checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                    record: { if recordsAnswer { CheckInStore.record(style: $0, choice: $1) } },
                     engaged: { holdOpen = true }, leave: { leaveNow() }
                 )
             } else if let onTapped {
@@ -269,5 +276,6 @@ final class ScreenOverlay {
                 if !holdOpen { leaveNow() }
             }
         }
+        return RoamingMotion(edge: edge, rest: rest, assetIndex: butterfly.assetIndex, companionAssetIndex: companion?.assetIndex)
     }
 }

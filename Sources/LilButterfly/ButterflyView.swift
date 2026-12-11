@@ -17,6 +17,8 @@ final class ButterflyView: NSView {
 
     private let leftWing = CALayer()
     private let rightWing = CALayer()
+    /// Which design this one wears, including when it was picked at random.
+    let assetIndex: Int
 
     init(
         center: CGPoint,
@@ -24,7 +26,8 @@ final class ButterflyView: NSView {
         displayWidth: CGFloat = ButterflySize.widths[ButterflySize.defaultIndex],
         edgeClipped: Bool = false
     ) {
-        let asset = WingAssets.pick(pinnedIndex: pinnedAssetIndex)
+        assetIndex = WingAssets.resolve(pinnedIndex: pinnedAssetIndex)
+        let asset = WingAssets.asset(at: assetIndex)
         let image = asset.image
         let pointSize = CGSize(
             width: CGFloat(image.width) / WingAssets.rasterScale,

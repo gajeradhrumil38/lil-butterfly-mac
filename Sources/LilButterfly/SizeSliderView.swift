@@ -13,7 +13,7 @@ final class SizeSliderView: NSView {
 
     /// A fixed reference design (not the user's pinned/random pick) so the
     /// preview always shows a consistent shape and only size changes.
-    private static let previewAsset = WingAssets.pick(pinnedIndex: 0)
+    private static let previewAsset = WingAssets.asset(at: 0)
     private static let previewImage = NSImage(
         cgImage: previewAsset.image,
         size: NSSize(width: previewAsset.image.width, height: previewAsset.image.height)

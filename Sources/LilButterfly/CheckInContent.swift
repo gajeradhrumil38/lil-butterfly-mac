@@ -61,8 +61,27 @@ struct CheckInContent {
     let style: CheckInStyle
     let question: String
     let choices: [CheckInChoice]
+    /// Lines the zero-tap styles show, chosen up front by `settled()`.
+    var closingLine: String?
+    var countdownPhrase: String?
 
     static let eyeRestSeconds = 20
+
+    /// This card with every random line already picked, so showing it a
+    /// second time reads exactly like the first.
+    func settled() -> CheckInContent {
+        var copy = CheckInContent(style: style, question: question, choices: choices.map {
+            CheckInChoice(label: $0.label, replies: $0.replies.randomElement().map { [$0] } ?? [])
+        })
+        copy.countdownPhrase = countdownPhrase ?? Self.randomEyeRestCountdownPhrase()
+        switch style {
+        case .breatheWithMe: copy.closingLine = closingLine ?? Self.randomBreathingClosingLine()
+        case .eyeRestReset: copy.closingLine = closingLine ?? Self.randomEyeRestClosingLine()
+        case .blinkBreak: copy.closingLine = closingLine ?? Self.randomBlinkBreakClosingLine()
+        default: break
+        }
+        return copy
+    }
 
     /// How long a reply or closing line stays up before the card leaves:
     /// a moment to notice the change, then time per word. Emoji and dashes

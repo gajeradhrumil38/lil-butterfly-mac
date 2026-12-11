@@ -295,10 +295,14 @@ final class DockedOverlay {
         handleWindow = nil
     }
 
+    /// Returns how the visit moved, or nil if it couldn't be shown. See
+    /// ScreenOverlay.visit for `motion` and `recordsAnswer`.
     @discardableResult
-    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil) -> Bool {
+    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil, motion: DockedMotion? = nil, recordsAnswer: Bool = true) -> DockedMotion? {
+        // Only swap the parked butterfly if a repeat needs a different design.
+        let design = motion.flatMap { $0.assetIndex == self.butterfly?.assetIndex ? nil : $0.assetIndex } ?? pinnedAssetIndex
         guard !isBusy, let host = window.contentView,
-              let butterfly = ensureParked(pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth) else { return false }
+              let butterfly = ensureParked(pinnedAssetIndex: design, displayWidth: displayWidth) else { return nil }
         isBusy = true
         visitID += 1
         let currentVisitID = visitID
@@ -361,7 +365,11 @@ final class DockedOverlay {
         var holdOpen = false
         var updateObservers: [NSObjectProtocol] = []
 
-        if Bool.random() {
+        let venture: CGPoint? = motion.map { $0.venture } ?? (Bool.random() ? nil
+            : CGPoint(x: screenFrame.width * CGFloat.random(in: 0.3...0.7),
+                      y: screenFrame.height * CGFloat.random(in: 0.3...0.7)))
+
+        if venture == nil {
             butterfly.alphaValue = 1
             butterfly.startHover()
             bubble.fadeIn()
@@ -372,6 +380,7 @@ final class DockedOverlay {
             if let checkIn {
                 self.choiceWindows = CheckInControls.present(
                     checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                    record: { if recordsAnswer { CheckInStore.record(style: $0, choice: $1) } },
                     engaged: { holdOpen = true }, leave: { leaveNow() }
                 )
             } else if let onTapped {
@@ -410,8 +419,7 @@ final class DockedOverlay {
             }
         } else {
             let dockSpot = butterfly.centerPosition
-            let inward = CGPoint(x: screenFrame.width * CGFloat.random(in: 0.3...0.7),
-                                 y: screenFrame.height * CGFloat.random(in: 0.3...0.7))
+            let inward = venture!
             butterfly.flyPath(from: dockSpot, to: inward, duration: 1.2, easeIn: false) {
                 guard self.visitID == currentVisitID else { return }
                 positionBubble(near: inward)
@@ -425,6 +433,7 @@ final class DockedOverlay {
                 if let checkIn {
                     self.choiceWindows = CheckInControls.present(
                         checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                        record: { if recordsAnswer { CheckInStore.record(style: $0, choice: $1) } },
                         engaged: { holdOpen = true }, leave: { leaveNow() }
                     )
                 } else if let onTapped {
@@ -467,6 +476,6 @@ final class DockedOverlay {
                 }
             }
         }
-        return true
+        return DockedMotion(venture: venture, assetIndex: butterfly.assetIndex)
     }
 }

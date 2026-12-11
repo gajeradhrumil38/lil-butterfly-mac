@@ -318,4 +318,31 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(BubbleView.clampedY(400, height: 120, screenHeight: 982, topSafeInset: 32), 400)
         XCTAssertEqual(BubbleView.clampedY(-50, height: 120, screenHeight: 982, topSafeInset: 0), 8)
     }
+
+    func testShowingAgainFliesAndReadsTheSameWay() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let first = ScreenOverlay(screen: screen)
+        let second = ScreenOverlay(screen: screen)
+        defer { first.stop(); second.stop() }
+        let flown = try XCTUnwrap(first.visit(message: "Hi", withCompanion: true))
+        let again = second.visit(message: "Hi", withCompanion: true, motion: flown)
+        XCTAssertEqual(again, flown)
+
+        for style in CheckInStyle.allCases {
+            let card = CheckInContent.make(style: style).settled()
+            let repeated = card.settled()
+            XCTAssertEqual(repeated.closingLine, card.closingLine)
+            XCTAssertEqual(repeated.countdownPhrase, card.countdownPhrase)
+            XCTAssertEqual(repeated.choices.map(\.replies), card.choices.map(\.replies))
+            XCTAssertTrue(card.choices.allSatisfy { $0.replies.count == 1 })
+        }
+    }
+
+    func testDockedVisitShownAgainKeepsItsMovement() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let overlay = DockedOverlay(screen: screen, edge: .right, positionFraction: 0.5)
+        defer { overlay.stop() }
+        let wanted = DockedMotion(venture: CGPoint(x: 400, y: 300), assetIndex: 3)
+        XCTAssertEqual(overlay.visit(message: "Hi", pinnedAssetIndex: nil, displayWidth: 56, restingSeconds: 1, motion: wanted), wanted)
+    }
 }

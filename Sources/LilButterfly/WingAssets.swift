@@ -24,14 +24,13 @@ enum WingAssets {
 
     private static let assets: [WingAsset] = names().compactMap(loadRasterized)
 
-    /// Returns the pinned asset if a valid index is given, otherwise a
-    /// random one.
-    static func pick(pinnedIndex: Int?) -> WingAsset {
-        if let pinnedIndex, assets.indices.contains(pinnedIndex) {
-            return assets[pinnedIndex]
-        }
-        return assets.randomElement()!
+    /// The pinned design if the index is valid, otherwise a random one.
+    static func resolve(pinnedIndex: Int?) -> Int {
+        if let pinnedIndex, assets.indices.contains(pinnedIndex) { return pinnedIndex }
+        return assets.indices.randomElement()!
     }
+
+    static func asset(at index: Int) -> WingAsset { assets[index] }
 
     /// A compact, full-color thumbnail for the design picker.
     static func menuImage(at index: Int, width: CGFloat = 22) -> NSImage? {

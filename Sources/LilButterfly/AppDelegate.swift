@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var config: Config = ConfigStore.load()
     private var scheduleTimer: Timer?
     private var nextFireDate: Date?
+    private var lastVisit: LastVisit?
     private let meetingCalendar = MeetingCalendar()
     private let activityTracker = ActivityTracker()
     private var meetingReminderTimer: Timer?
@@ -244,16 +245,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             restingSeconds = max(restingSeconds, checkIn.style.minimumRestingSeconds)
         }
 
-        let displayWidth = ButterflySize.width(forIndex: config.butterflySizeIndex)
-        let dispatched: Bool
-        if config.mode == "docked" || config.mode == "window" {
-            dispatched = dockedOverlay?.visit(message: message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: displayWidth, restingSeconds: restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: checkIn) ?? false
-        } else if let overlay = overlays.filter({ $0.isAvailable }).randomElement() {
-            overlay.visit(message: message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: displayWidth, restingSeconds: restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: checkIn, withCompanion: companionVisit)
-            dispatched = true
-        } else {
-            dispatched = false
-        }
+        var visit = LastVisit(
+            message: message,
+            checkIn: checkIn?.settled(),
+            restingSeconds: restingSeconds,
+            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex),
+            withCompanion: companionVisit
+        )
+        let dispatched = dispatch(&visit, actionTitle: actionTitle, onTapped: onTapped)
+        // An update card is a one-off request, not a message to keep.
+        if dispatched, pendingUpdate == nil { lastVisit = visit }
 
         // Only marked "shown" once actually dispatched — a failed attempt
         // (no available overlay) shouldn't burn the one-time chance to
@@ -269,6 +270,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ConfigStore.save(config)
         }
         return dispatched
+    }
+
+    /// Sends a visit to whichever overlay the movement mode uses, and notes
+    /// on `visit` where and how it flew.
+    private func dispatch(_ visit: inout LastVisit, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, replaying: Bool = false) -> Bool {
+        if config.mode == "docked" || config.mode == "window" {
+            guard let motion = dockedOverlay?.visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, motion: visit.docked, recordsAnswer: !replaying) else { return false }
+            visit.docked = motion
+            return true
+        }
+        let sameScreen = visit.screenIndex.flatMap { overlays.indices.contains($0) && overlays[$0].isAvailable ? $0 : nil }
+        guard let index = sameScreen ?? overlays.indices.filter({ overlays[$0].isAvailable }).randomElement(),
+              let motion = overlays[index].visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, withCompanion: visit.withCompanion, motion: visit.roaming, recordsAnswer: !replaying)
+        else { return false }
+        visit.screenIndex = index
+        visit.roaming = motion
+        return true
+    }
+
+    /// The last visit again: same butterfly, flight and words, held long
+    /// enough to take a screenshot. Close (×) still ends it early.
+    @objc private func showLastAgainTapped() {
+        guard var visit = lastVisit else { return }
+        visit.restingSeconds = max(visit.restingSeconds, 14)
+        _ = dispatch(&visit, replaying: true)
     }
 
     /// Flavor text for the rare "a friend came along" visit — a second
@@ -313,6 +339,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addItem(to: menu, title: "Check for Updates…", action: #selector(checkForUpdatesTapped), symbol: "arrow.triangle.2.circlepath")
         }
         addItem(to: menu, title: "Show Butterfly", action: #selector(showNowTapped), symbol: "sparkles")
+        let againItem = addItem(to: menu, title: "Show Last Again", action: #selector(showLastAgainTapped), symbol: "arrow.counterclockwise")
+        // An item without an action is drawn disabled.
+        if lastVisit == nil { againItem.action = nil }
 
         // Everything here is a QA/preview tool, not a feature a regular
         // user needs day to day — tucked into one submenu instead of
@@ -953,7 +982,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func showWelcomeBack() -> Bool {
-        presentBubbleNotice(message: WakeGreeting.messages.randomElement()!)
+        var visit = LastVisit(
+            message: WakeGreeting.messages.randomElement()!,
+            restingSeconds: 4,
+            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
+        )
+        guard dispatch(&visit) else { return false }
+        lastVisit = visit
+        return true
     }
 
     @objc private func togglePauseTapped() {

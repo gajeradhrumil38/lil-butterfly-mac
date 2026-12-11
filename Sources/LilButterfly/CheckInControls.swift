@@ -60,20 +60,20 @@ enum CheckInControls {
             butterfly.setFlutterRate(0.35)
             bubble.startBreathing {
                 butterfly.setFlutterRate(1.0)
-                finish(with: CheckInContent.randomBreathingClosingLine())
+                finish(with: checkIn.closingLine ?? CheckInContent.randomBreathingClosingLine())
             }
             return []
         case .eyeRestReset:
-            let countdownPhrase = CheckInContent.randomEyeRestCountdownPhrase()
+            let countdownPhrase = checkIn.countdownPhrase ?? CheckInContent.randomEyeRestCountdownPhrase()
             bubble.startCountdownRing(seconds: CheckInContent.eyeRestSeconds) { remaining in
                 bubble.setLiveText("\(countdownPhrase) \(remaining)")
             } completion: {
-                finish(with: CheckInContent.randomEyeRestClosingLine())
+                finish(with: checkIn.closingLine ?? CheckInContent.randomEyeRestClosingLine())
             }
             return []
         case .blinkBreak:
             bubble.startBlinkBreak {
-                finish(with: CheckInContent.randomBlinkBreakClosingLine())
+                finish(with: checkIn.closingLine ?? CheckInContent.randomBlinkBreakClosingLine())
             }
             return []
         case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord:
