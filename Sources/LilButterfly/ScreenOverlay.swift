@@ -50,6 +50,9 @@ final class ScreenOverlay {
     private let screenFrame: CGRect
     private let topSafeInset: CGFloat
     private var isBusy = false
+    /// Bumped by stop() so a pending flight completion from the old visit
+    /// can't create windows after the overlay has been torn down.
+    private var visitID = 0
     private var closeWindow: BubbleCloseWindow?
     // NSPanel rather than ChoiceButtonWindow: the energy slider's single
     // continuous drag surface is an EnergySliderWindow, not a row of
@@ -66,6 +69,7 @@ final class ScreenOverlay {
     var isAvailable: Bool { !isBusy }
 
     func stop() {
+        visitID += 1
         isBusy = false
         closeWindow?.orderOut(nil)
         closeWindow = nil
@@ -90,6 +94,8 @@ final class ScreenOverlay {
     ) {
         guard !isBusy, let host = window.contentView else { return }
         isBusy = true
+        visitID += 1
+        let currentVisitID = visitID
 
         let edge = ScreenEdge.allCases.randomElement()!
         let margin: CGFloat = 60
@@ -125,7 +131,7 @@ final class ScreenOverlay {
         } else {
             choiceLabels = []
         }
-        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style)
+        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, alternateTexts: checkIn?.possibleTexts ?? [])
         host.addSubview(bubble)
 
         func bubbleLocalRectOnScreen(_ local: CGRect) -> CGRect {
@@ -169,7 +175,7 @@ final class ScreenOverlay {
         var holdOpen = false
         var updateObservers: [NSObjectProtocol] = []
         func leaveNow() {
-            guard !didLeave else { return }
+            guard !didLeave, self.visitID == currentVisitID else { return }
             didLeave = true
             updateObservers.forEach { NotificationCenter.default.removeObserver($0) }
             butterfly.stopHover()
@@ -201,12 +207,14 @@ final class ScreenOverlay {
         }
 
         butterfly.flyPath(from: off, to: rest, duration: 1.4, easeIn: false) {
+            guard self.visitID == currentVisitID else { return }
             positionBubble(near: rest)
             butterfly.alphaValue = 1
             butterfly.startHover()
             bubble.fadeIn()
             if let companion {
                 companion.flyPath(from: companionOff, to: companionRest, duration: 1.6, easeIn: false) {
+                    guard !didLeave else { return }
                     companion.alphaValue = 1
                     companion.startHover()
                 }
@@ -225,50 +233,11 @@ final class ScreenOverlay {
             // bottom area — the same "one small window draws and handles
             // its own click" approach the close mark already uses, just
             // with a proper labeled control instead of an icon.
-            if let checkIn, checkIn.style == .energySlider {
-                // A pick reveals its reply in place and holds a bit longer
-                // before leaving, rather than leaving immediately like the
-                // update button does — the reply is the whole point of a
-                // check-in, so it needs time to actually be read. Here
-                // that "pick" is whatever stage the thumb is in when the
-                // user lets go, not a single tap.
-                let slider = EnergySliderWindow(frame: choiceFrameOnScreen(0)) { stage in
-                    let choice = checkIn.choices[stage]
-                    bubble.setLiveText("\(choice.label)  \(choice.replies.randomElement() ?? choice.replies[0])")
-                } onCommit: { fraction in
-                    CheckInStore.record(style: checkIn.style.rawValue, choice: "\(Int((fraction * 100).rounded()))")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        leaveNow()
-                    }
-                }
-                self.choiceWindows = [slider]
-            } else if let checkIn, checkIn.style == .breatheWithMe {
-                butterfly.setFlutterRate(0.35)
-                bubble.startBreathing {
-                    butterfly.setFlutterRate(1.0)
-                    bubble.setLiveText(CheckInContent.randomBreathingClosingLine())
-                }
-            } else if let checkIn, checkIn.style == .eyeRestReset {
-                let countdownPhrase = CheckInContent.randomEyeRestCountdownPhrase()
-                bubble.startCountdownRing(seconds: 20) { remaining in
-                    bubble.setLiveText("\(countdownPhrase) \(remaining)")
-                } completion: {
-                    bubble.setLiveText(CheckInContent.randomEyeRestClosingLine())
-                }
-            } else if let checkIn, checkIn.style == .blinkBreak {
-                bubble.startBlinkBreak {
-                    bubble.setLiveText(CheckInContent.randomBlinkBreakClosingLine())
-                }
-            } else if let checkIn {
-                self.choiceWindows = checkIn.choices.enumerated().map { index, choice in
-                    ChoiceButtonWindow(frame: choiceFrameOnScreen(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
-                        CheckInStore.record(style: checkIn.style.rawValue, choice: choice.label)
-                        bubble.revealReply(choice.replies.randomElement() ?? choice.replies[0])
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                            leaveNow()
-                        }
-                    }
-                }
+            if let checkIn {
+                self.choiceWindows = CheckInControls.present(
+                    checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                    engaged: { holdOpen = true }, leave: { leaveNow() }
+                )
             } else if let onTapped {
                 let window = ChoiceButtonWindow(
                     frame: choiceFrameOnScreen(0),

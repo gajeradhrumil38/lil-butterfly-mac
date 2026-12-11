@@ -30,7 +30,9 @@ final class MeetingCalendar {
         let end = now.addingTimeInterval(24 * 60 * 60)
         let predicate = store.predicateForEvents(withStart: now, end: end, calendars: nil)
         return store.events(matching: predicate)
-            .filter(isVideoMeeting)
+            // The query also returns events already under way, which would
+            // otherwise mask the next one.
+            .filter { !$0.isAllDay && $0.startDate > now && isVideoMeeting($0) }
             .sorted { $0.startDate < $1.startDate }
             .first
             .map { VideoMeeting(identifier: $0.eventIdentifier, startDate: $0.startDate) }
@@ -44,7 +46,7 @@ final class MeetingCalendar {
             calendars: nil
         )
         return store.events(matching: predicate).contains {
-            isVideoMeeting($0) && $0.startDate <= date && $0.endDate > date
+            !$0.isAllDay && isVideoMeeting($0) && $0.startDate <= date && $0.endDate > date
         }
     }
 

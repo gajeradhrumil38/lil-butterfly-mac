@@ -6,6 +6,7 @@ final class BubbleView: NSView {
     private let label = NSTextView(frame: .zero)
     private let dotsContainer = NSView()
     private var didRevealText = false
+    private var textBox = CGRect.zero
 
     /// Classic chat-bubble corner radius (not a full pill). Deliberately well
     /// under half the minimum card height (~36pt for a one-line message) so
@@ -65,11 +66,13 @@ final class BubbleView: NSView {
     private static let illustrationSize: CGFloat = 30
     private static let illustrationGap: CGFloat = 10
 
-    init(message: String, choiceLabels: [String] = [], checkInStyle: CheckInStyle? = nil, illustration: IllustrationChoice = .automatic) {
+    init(message: String, choiceLabels: [String] = [], checkInStyle: CheckInStyle? = nil, illustration: IllustrationChoice = .automatic, alternateTexts: [String] = []) {
         super.init(frame: .zero)
         wantsLayer = true
         effectView.material = .hudWindow
-        effectView.blendingMode = .withinWindow
+        // Blurs what is behind the overlay window, so text on screen
+        // doesn't read through the card.
+        effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.layer?.masksToBounds = true
@@ -155,7 +158,17 @@ final class BubbleView: NSView {
         textContainer.containerSize = CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
         let usedRect = layoutManager.usedRect(for: textContainer)
-        let textHeight = ceil(max(usedRect.height, font.ascender - font.descender + font.leading))
+        let messageHeight = ceil(max(usedRect.height, font.ascender - font.descender + font.leading))
+        // Replies and closing lines replace the message in place, so the box
+        // has to fit the tallest of them, not just the opening question.
+        let textHeight = alternateTexts.reduce(messageHeight) { tallest, text in
+            let bounds = (text as NSString).boundingRect(
+                with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: attributes
+            )
+            return max(tallest, ceil(bounds.height))
+        }
         choiceFrames = Self.makeChoiceFrames(labels: choiceLabels, width: width, style: checkInStyle)
         let rowCount = choiceFrames.reduce(into: 0) { result, choiceFrame in
             result = max(result, Int((choiceFrame.minY - 10) / (Self.choiceRowHeight + 6)) + 1)
@@ -167,10 +180,16 @@ final class BubbleView: NSView {
         let height = contentHeight + 20 + choiceAreaHeight
         frame = CGRect(x: 0, y: 0, width: width, height: height)
         effectView.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        effectView.layer?.cornerRadius = min(Self.cornerRadius, height / 2)
+        let radius = min(Self.cornerRadius, height / 2)
+        effectView.layer?.cornerRadius = radius
+        // Behind-window blur ignores layer corners; only a mask rounds it.
+        effectView.maskImage = Self.roundedMask(radius: radius)
         effectView.layer?.sublayers?.first(where: { $0 is CAGradientLayer })?.frame = effectView.bounds
         let contentY = 10 + choiceAreaHeight
-        label.frame = CGRect(x: 14 + illustrationColumn, y: contentY + (contentHeight - textHeight) / 2, width: textWidth, height: textHeight)
+        textBox = CGRect(x: 14 + illustrationColumn, y: contentY + (contentHeight - textHeight) / 2, width: textWidth, height: textHeight)
+        label.isVerticallyResizable = false
+        label.frame = textBox
+        placeText(message)
         if let kind {
             let art = IllustrationView(kind: kind, size: CGSize(width: Self.illustrationSize, height: Self.illustrationSize))
             art.setFrameOrigin(CGPoint(x: 14, y: contentY + (contentHeight - Self.illustrationSize) / 2))
@@ -183,6 +202,18 @@ final class BubbleView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("unavailable") }
+
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
 
     private static func makeChoiceFrames(labels: [String], width: CGFloat, style: CheckInStyle?) -> [CGRect] {
         guard !labels.isEmpty else { return [] }
@@ -275,12 +306,20 @@ final class BubbleView: NSView {
     func setLiveText(_ text: String) {
         didRevealText = true
         dotsContainer.removeFromSuperview()
-        let font = NSFont.systemFont(ofSize: 13)
+        placeText(text)
+        label.alphaValue = 1
+    }
+
+    /// Sets the label's text and centers it in the space reserved for it.
+    private func placeText(_ text: String) {
         label.textStorage?.setAttributedString(NSAttributedString(
             string: text,
-            attributes: [.font: font, .foregroundColor: NSColor.white]
+            attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white]
         ))
-        label.alphaValue = 1
+        guard let textContainer = label.textContainer, let layoutManager = label.layoutManager else { return }
+        layoutManager.ensureLayout(for: textContainer)
+        let height = min(textBox.height, ceil(layoutManager.usedRect(for: textContainer).height))
+        label.frame = CGRect(x: textBox.minX, y: textBox.midY - height / 2, width: textBox.width, height: height)
     }
 
     /// Zero-tap breathing guide: a small circle grows once (breathe in),
@@ -569,11 +608,7 @@ final class BubbleView: NSView {
             label.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self else { return }
-            let font = NSFont.systemFont(ofSize: 13)
-            self.label.textStorage?.setAttributedString(NSAttributedString(
-                string: text,
-                attributes: [.font: font, .foregroundColor: NSColor.white]
-            ))
+            self.placeText(text)
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.2
                 self.label.animator().alphaValue = 1

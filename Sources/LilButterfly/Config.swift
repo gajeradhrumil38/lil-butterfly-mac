@@ -362,6 +362,16 @@ extension Config {
             restingSeconds: try c.decodeIfPresent(Double.self, forKey: .restingSeconds) ?? 5.0,
             lastCompanionVisitDate: try c.decodeIfPresent(Date.self, forKey: .lastCompanionVisitDate)
         )
+        clampToValidRanges()
+    }
+
+    /// config.json is hand-editable. An inverted min/max would trap in
+    /// Double.random, and a zero interval would fire visits back to back.
+    private mutating func clampToValidRanges() {
+        minMinutes = min(max(minMinutes, 1), 24 * 60)
+        maxMinutes = min(max(maxMinutes, minMinutes), 24 * 60)
+        customIntervalSeconds = customIntervalSeconds.map { max($0, 10) }
+        restingSeconds = min(max(restingSeconds, 2), 60)
     }
 }
 
@@ -385,22 +395,38 @@ enum ConfigStore {
         return current
     }
 
-    static func load() -> Config {
-        guard let data = try? Data(contentsOf: fileURL),
-              var config = try? JSONDecoder().decode(Config.self, from: data)
-        else {
+    static func load() -> Config { load(from: fileURL) }
+
+    static func load(from url: URL) -> Config {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: url.path) else {
             let def = Config.default
-            save(def)
+            save(def, to: url)
             return def
         }
+        guard let data = try? Data(contentsOf: url),
+              var config = try? JSONDecoder().decode(Config.self, from: data)
+        else {
+            // One typo must not cost the user their settings: keep the
+            // original beside the fresh defaults, and if it can't be kept,
+            // leave it untouched.
+            let backup = url.appendingPathExtension("broken")
+            try? fileManager.removeItem(at: backup)
+            if (try? fileManager.copyItem(at: url, to: backup)) != nil {
+                save(Config.default, to: url)
+            }
+            return Config.default
+        }
         if config.mergeBundledMessages() {
-            save(config)
+            save(config, to: url)
         }
         return config
     }
 
-    static func save(_ config: Config) {
+    static func save(_ config: Config) { save(config, to: fileURL) }
+
+    static func save(_ config: Config, to url: URL) {
         guard let data = try? JSONEncoder().encode(config) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        try? data.write(to: url, options: .atomic)
     }
 }

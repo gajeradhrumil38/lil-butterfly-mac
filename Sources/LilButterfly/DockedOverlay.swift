@@ -7,8 +7,11 @@ import AppKit
 final class DockedOverlay {
     private let window: OverlayWindow
     private let screenFrame: CGRect
+    private let screenOrigin: CGPoint
+    private var parkedAssetIndex: Int?
+    private var parkedWidth: CGFloat = 0
     private var isBusy = false
-    private var butterfly: ButterflyView?
+    private(set) var butterfly: ButterflyView?
     private var closeWindow: BubbleCloseWindow?
     // NSPanel rather than ChoiceButtonWindow: the energy slider's single
     // continuous drag surface is an EnergySliderWindow, not a row of
@@ -31,6 +34,7 @@ final class DockedOverlay {
     init(screen: NSScreen, edge: ScreenEdge, positionFraction: Double?) {
         window = OverlayWindow(screen: screen)
         screenFrame = CGRect(origin: .zero, size: screen.frame.size)
+        screenOrigin = screen.frame.origin
         self.edge = edge
         self.positionFraction = positionFraction
     }
@@ -46,6 +50,24 @@ final class DockedOverlay {
     }
 
     func parkNow(pinnedAssetIndex: Int?, displayWidth: CGFloat) { _ = ensureParked(pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth) }
+
+    /// Applies a new design or size to an already parked butterfly. Skipped
+    /// mid-visit; the next visit picks the change up.
+    func applyAppearance(pinnedAssetIndex: Int?, displayWidth: CGFloat) {
+        guard !isBusy else { return }
+        parkNow(pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth)
+    }
+
+    /// A tracked window's top-right corner in this overlay's own
+    /// coordinates. Window frames are global, so a docked screen that isn't
+    /// at the origin has to be subtracted, and a window on another display is
+    /// pulled to the nearest edge so the butterfly stays visible.
+    static func localCorner(of windowFrame: CGRect, screenOrigin: CGPoint, screenSize: CGSize, inset: CGFloat = 20) -> CGPoint {
+        CGPoint(
+            x: min(max(windowFrame.maxX - screenOrigin.x, inset), screenSize.width - inset),
+            y: min(max(windowFrame.maxY - screenOrigin.y, inset), screenSize.height - inset)
+        )
+    }
 
     /// Switches between docking to a fixed screen edge and following
     /// whichever window is currently frontmost — polled every 0.4s via
@@ -127,7 +149,7 @@ final class DockedOverlay {
             // The window's own top-right corner — letting the butterfly
             // straddle it naturally, since (unlike a screen edge) nothing
             // clips against another app's window bounds.
-            return CGPoint(x: activeWindowFrame.maxX, y: activeWindowFrame.maxY)
+            return Self.localCorner(of: activeWindowFrame, screenOrigin: screenOrigin, screenSize: screenFrame.size)
         }
         switch edge {
         case .left, .right:
@@ -159,15 +181,21 @@ final class DockedOverlay {
     private var isEdgeClipped: Bool { !followsActiveWindow && (edge == .left || edge == .right) }
 
     private func ensureParked(pinnedAssetIndex: Int?, displayWidth: CGFloat) -> ButterflyView? {
-        if let butterfly { return butterfly }
+        let unchanged = parkedAssetIndex == pinnedAssetIndex && parkedWidth == displayWidth
+        if let butterfly, unchanged { return butterfly }
         guard let host = window.contentView else { return nil }
+        // Replacing a parked butterfly keeps its spot instead of rerolling it.
+        let previousCenter = butterfly?.centerPosition
+        butterfly?.removeFromSuperview()
+        parkedAssetIndex = pinnedAssetIndex
+        parkedWidth = displayWidth
         // A razor-half clip of a small butterfly reads as barely
         // recognizable, more so once the wing-flutter's perspective is
         // moving — sized up so the visible portion still reads clearly as
         // "a butterfly perched here" rather than an ambiguous sliver.
         let effectiveWidth = isEdgeClipped ? displayWidth * 1.25 : displayWidth
         let view = ButterflyView(
-            center: dockPoint(margin: 40),
+            center: previousCenter ?? dockPoint(margin: 40),
             pinnedAssetIndex: pinnedAssetIndex,
             displayWidth: effectiveWidth,
             edgeClipped: isEdgeClipped
@@ -262,9 +290,10 @@ final class DockedOverlay {
         handleWindow = nil
     }
 
-    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil) {
+    @discardableResult
+    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil) -> Bool {
         guard !isBusy, let host = window.contentView,
-              let butterfly = ensureParked(pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth) else { return }
+              let butterfly = ensureParked(pinnedAssetIndex: pinnedAssetIndex, displayWidth: displayWidth) else { return false }
         isBusy = true
         visitID += 1
         let currentVisitID = visitID
@@ -278,7 +307,7 @@ final class DockedOverlay {
         } else {
             choiceLabels = []
         }
-        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style)
+        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, alternateTexts: checkIn?.possibleTexts ?? [])
         host.addSubview(bubble)
 
         func bubbleLocalRectOnScreen(_ local: CGRect) -> CGRect {
@@ -332,44 +361,11 @@ final class DockedOverlay {
             butterfly.alphaValue = 1
             butterfly.startHover()
             bubble.fadeIn()
-            if let checkIn, checkIn.style == .energySlider {
-                let slider = EnergySliderWindow(frame: choiceFrameOnScreen(0)) { stage in
-                    let choice = checkIn.choices[stage]
-                    bubble.setLiveText("\(choice.label)  \(choice.replies.randomElement() ?? choice.replies[0])")
-                } onCommit: { fraction in
-                    CheckInStore.record(style: checkIn.style.rawValue, choice: "\(Int((fraction * 100).rounded()))")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                        leaveNow()
-                    }
-                }
-                choiceWindows = [slider]
-            } else if let checkIn, checkIn.style == .breatheWithMe {
-                butterfly.setFlutterRate(0.35)
-                bubble.startBreathing {
-                    butterfly.setFlutterRate(1.0)
-                    bubble.setLiveText(CheckInContent.randomBreathingClosingLine())
-                }
-            } else if let checkIn, checkIn.style == .eyeRestReset {
-                let countdownPhrase = CheckInContent.randomEyeRestCountdownPhrase()
-                bubble.startCountdownRing(seconds: 20) { remaining in
-                    bubble.setLiveText("\(countdownPhrase) \(remaining)")
-                } completion: {
-                    bubble.setLiveText(CheckInContent.randomEyeRestClosingLine())
-                }
-            } else if let checkIn, checkIn.style == .blinkBreak {
-                bubble.startBlinkBreak {
-                    bubble.setLiveText(CheckInContent.randomBlinkBreakClosingLine())
-                }
-            } else if let checkIn {
-                choiceWindows = checkIn.choices.enumerated().map { index, choice in
-                    ChoiceButtonWindow(frame: choiceFrameOnScreen(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
-                        CheckInStore.record(style: checkIn.style.rawValue, choice: choice.label)
-                        bubble.revealReply(choice.replies.randomElement() ?? choice.replies[0])
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                            leaveNow()
-                        }
-                    }
-                }
+            if let checkIn {
+                self.choiceWindows = CheckInControls.present(
+                    checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                    engaged: { holdOpen = true }, leave: { leaveNow() }
+                )
             } else if let onTapped {
                 let window = ChoiceButtonWindow(frame: choiceFrameOnScreen(0), title: actionTitle ?? "Update", style: .accentCapsule, dismissesOnClick: false, feedback: .press) {
                     holdOpen = true
@@ -396,6 +392,7 @@ final class DockedOverlay {
                     guard self.visitID == currentVisitID else { return }
                     bubble.removeFromSuperview()
                     self.isBusy = false
+                    self.repositionForTrackedWindow()
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + restingSeconds) {
@@ -411,44 +408,11 @@ final class DockedOverlay {
                 butterfly.alphaValue = 1
                 butterfly.startHover()
                 bubble.fadeIn()
-                if let checkIn, checkIn.style == .energySlider {
-                    let slider = EnergySliderWindow(frame: choiceFrameOnScreen(0)) { stage in
-                        let choice = checkIn.choices[stage]
-                        bubble.setLiveText("\(choice.label)  \(choice.replies.randomElement() ?? choice.replies[0])")
-                    } onCommit: { fraction in
-                        CheckInStore.record(style: checkIn.style.rawValue, choice: "\(Int((fraction * 100).rounded()))")
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                            leaveNow()
-                        }
-                    }
-                    self.choiceWindows = [slider]
-                } else if let checkIn, checkIn.style == .breatheWithMe {
-                    butterfly.setFlutterRate(0.35)
-                    bubble.startBreathing {
-                        butterfly.setFlutterRate(1.0)
-                        bubble.setLiveText(CheckInContent.randomBreathingClosingLine())
-                    }
-                } else if let checkIn, checkIn.style == .eyeRestReset {
-                    let countdownPhrase = CheckInContent.randomEyeRestCountdownPhrase()
-                    bubble.startCountdownRing(seconds: 20) { remaining in
-                        bubble.setLiveText("\(countdownPhrase) \(remaining)")
-                    } completion: {
-                        bubble.setLiveText(CheckInContent.randomEyeRestClosingLine())
-                    }
-                } else if let checkIn, checkIn.style == .blinkBreak {
-                    bubble.startBlinkBreak {
-                        bubble.setLiveText(CheckInContent.randomBlinkBreakClosingLine())
-                    }
-                } else if let checkIn {
-                    self.choiceWindows = checkIn.choices.enumerated().map { index, choice in
-                        ChoiceButtonWindow(frame: choiceFrameOnScreen(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
-                            CheckInStore.record(style: checkIn.style.rawValue, choice: choice.label)
-                            bubble.revealReply(choice.replies.randomElement() ?? choice.replies[0])
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                                leaveNow()
-                            }
-                        }
-                    }
+                if let checkIn {
+                    self.choiceWindows = CheckInControls.present(
+                        checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
+                        engaged: { holdOpen = true }, leave: { leaveNow() }
+                    )
                 } else if let onTapped {
                     let window = ChoiceButtonWindow(frame: choiceFrameOnScreen(0), title: actionTitle ?? "Update", style: .accentCapsule, dismissesOnClick: false, feedback: .press) {
                         holdOpen = true
@@ -478,6 +442,7 @@ final class DockedOverlay {
                             guard self.visitID == currentVisitID else { return }
                             self.isBusy = false
                             self.updateHandleWindowFrame()
+                            self.repositionForTrackedWindow()
                         }
                     }
                 }
@@ -486,5 +451,6 @@ final class DockedOverlay {
                 }
             }
         }
+        return true
     }
 }

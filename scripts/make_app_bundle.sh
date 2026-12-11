@@ -55,6 +55,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <true/>
   <key>NSCalendarsUsageDescription</key>
   <string>Butterfly uses your calendar only when you enable meeting reminders.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Butterfly uses your calendar only when you enable meeting reminders.</string>
 </dict>
 </plist>
 PLIST

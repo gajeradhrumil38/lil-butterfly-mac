@@ -68,14 +68,14 @@ final class UpdateChecker {
             }
             do {
                 let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
-                completion(self.isNewer(release.version, than: currentVersion) ? .success(release) : .success(nil))
+                completion(Self.isNewer(release.version, than: currentVersion) ? .success(release) : .success(nil))
             } catch {
                 completion(.failure(error))
             }
         }.resume()
     }
 
-    private func isNewer(_ remote: String, than local: String) -> Bool {
+    static func isNewer(_ remote: String, than local: String) -> Bool {
         let remoteParts = versionParts(remote)
         let localParts = versionParts(local)
         let count = max(remoteParts.count, localParts.count)
@@ -87,7 +87,7 @@ final class UpdateChecker {
         return false
     }
 
-    private func versionParts(_ version: String) -> [Int] {
+    private static func versionParts(_ version: String) -> [Int] {
         version
             .split(separator: ".")
             .map { component in

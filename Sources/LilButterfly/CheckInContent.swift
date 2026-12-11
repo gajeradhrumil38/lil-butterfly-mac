@@ -40,6 +40,16 @@ enum CheckInStyle: String, CaseIterable {
     /// than a row of N labeled slots — the slider drags across it, the
     /// zero-tap styles just animate inside it.
     var needsSingleReservedStrip: Bool { self == .energySlider || isZeroTap }
+
+    /// The shortest the card may stay up and still finish what it started.
+    var minimumRestingSeconds: Double {
+        switch self {
+        // Typing dots, the full countdown, then time to read the sign-off.
+        case .eyeRestReset: return Double(CheckInContent.eyeRestSeconds) + 4
+        case .blinkBreak: return 10
+        default: return 14
+        }
+    }
 }
 
 struct CheckInChoice {
@@ -51,6 +61,21 @@ struct CheckInContent {
     let style: CheckInStyle
     let question: String
     let choices: [CheckInChoice]
+
+    static let eyeRestSeconds = 20
+
+    static func energyText(for choice: CheckInChoice, reply: String) -> String { "\(choice.label)  \(reply)" }
+
+    /// Every string that can replace the question on this card.
+    var possibleTexts: [String] {
+        switch style {
+        case .energySlider: return choices.flatMap { choice in choice.replies.map { Self.energyText(for: choice, reply: $0) } }
+        case .breatheWithMe: return Self.breathingClosingLines
+        case .eyeRestReset: return Self.eyeRestClosingLines + Self.eyeRestCountdownPhrases.map { "\($0) \(Self.eyeRestSeconds)" }
+        case .blinkBreak: return Self.blinkBreakClosingLines + ["Blink slowly with me…"]
+        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord: return choices.flatMap(\.replies)
+        }
+    }
 
     static func random() -> CheckInContent {
         make(style: CheckInStyle.allCases.randomElement()!)

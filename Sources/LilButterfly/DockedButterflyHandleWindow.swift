@@ -52,14 +52,19 @@ private final class DragTrackingView: NSView {
     private var didDrag = false
     private let dragThreshold: CGFloat = 4
 
+    /// Window-relative coordinates drift as the window follows the drag.
+    private func screenLocation(of event: NSEvent) -> NSPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+    }
+
     override func mouseDown(with event: NSEvent) {
-        dragStart = event.locationInWindow
+        dragStart = screenLocation(of: event)
         didDrag = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let dragStart else { return }
-        let location = event.locationInWindow
+        let location = screenLocation(of: event)
         let dx = location.x - dragStart.x
         let dy = location.y - dragStart.y
         if !didDrag, hypot(dx, dy) > dragThreshold {

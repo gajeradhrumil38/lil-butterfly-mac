@@ -57,6 +57,7 @@ final class ActivityTracker {
     private(set) var secondsSinceLastBlinkBreak: TimeInterval = 0
     private(set) var hasShownLongSessionNudgeThisSession = false
     private var timer: Timer?
+    private var lastTick: Date?
 
     /// kCGAnyInputEventType — "the most recent event of any input type".
     /// Swift's `.null` is NOT this (it's event type 0, which never occurs
@@ -80,9 +81,14 @@ final class ActivityTracker {
         self.timer = timer
     }
 
-    private func tick() {
-        let idle = idleSeconds
-        if idle >= Self.sessionResetIdleThreshold {
+    func tick(now: Date = Date(), idle: TimeInterval? = nil) {
+        let idle = idle ?? idleSeconds
+        // Timers don't run while the Mac sleeps, and the keypress that wakes
+        // it makes `idle` small again, so a long gap between ticks is the
+        // only sign that the user was away.
+        let gap = lastTick.map { now.timeIntervalSince($0) } ?? 0
+        lastTick = now
+        if max(idle, gap) >= Self.sessionResetIdleThreshold {
             continuousActiveSeconds = 0
             secondsSinceLastEyeRestPrompt = 0
             secondsSinceLastBlinkBreak = 0

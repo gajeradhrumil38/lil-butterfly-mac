@@ -1,0 +1,225 @@
+import XCTest
+import AppKit
+@testable import Butterfly
+
+final class RegressionTests: XCTestCase {
+
+    private func tempDir() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("butterfly-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func visiblePanels() -> Set<ObjectIdentifier> {
+        Set(NSApplication.shared.windows.filter { $0 is NSPanel && $0.isVisible }.map(ObjectIdentifier.init))
+    }
+
+    // MARK: - Cards
+
+    func testEveryReplyFitsInsideItsCard() throws {
+        for style in CheckInStyle.allCases {
+            // Several draws: the opening question is random.
+            for _ in 0..<20 {
+                let content = CheckInContent.make(style: style)
+                let labels = style.needsSingleReservedStrip ? [""] : content.choices.map(\.label)
+                let bubble = BubbleView(message: content.question, choiceLabels: labels, checkInStyle: style, alternateTexts: content.possibleTexts)
+                let text = try XCTUnwrap(bubble.subviews.compactMap { $0 as? NSTextView }.first)
+                for reply in content.possibleTexts {
+                    bubble.setLiveText(reply)
+                    let needed = text.layoutManager!.usedRect(for: text.textContainer!).height
+                    XCTAssertLessThanOrEqual(needed, text.frame.height + 1, "\(style): \(reply)")
+                    XCTAssertTrue(bubble.bounds.contains(text.frame), "\(style): \(reply)")
+                    XCTAssertFalse(text.frame.intersects(bubble.choiceFrame(at: 0)), "\(style): \(reply)")
+                }
+            }
+        }
+    }
+
+    func testEyeRestCardOutlastsItsCountdown() {
+        XCTAssertGreaterThan(CheckInStyle.eyeRestReset.minimumRestingSeconds, Double(CheckInContent.eyeRestSeconds) + 1)
+    }
+
+    func testOnlyTheFirstAnswerIsRecordedAndItHoldsTheCard() {
+        let content = CheckInContent.make(style: .moodPicker)
+        let bubble = BubbleView(message: content.question, choiceLabels: content.choices.map(\.label), checkInStyle: content.style, alternateTexts: content.possibleTexts)
+        var recorded: [String] = []
+        var engagedCount = 0
+        let windows = CheckInControls.present(
+            content, bubble: bubble, butterfly: ButterflyView(center: .zero, pinnedAssetIndex: 0),
+            frame: { NSRect(x: 100 + 40 * $0, y: 100, width: 36, height: 32) },
+            record: { _, choice in recorded.append(choice) },
+            engaged: { engagedCount += 1 }, leave: {}
+        )
+        defer { windows.forEach { $0.orderOut(nil) } }
+        let buttons = windows.compactMap { $0.contentView?.subviews.first as? NSButton }
+        XCTAssertEqual(buttons.count, content.choices.count)
+
+        buttons[0].performClick(nil)
+        buttons[1].performClick(nil)
+
+        XCTAssertEqual(recorded, [content.choices[0].label])
+        XCTAssertEqual(engagedCount, 1)
+    }
+
+    func testStoppingAnOverlayMidFlightLeavesNoStrayButtons() throws {
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let before = visiblePanels()
+        let overlay = ScreenOverlay(screen: screen)
+        overlay.visit(message: "hello", pinnedAssetIndex: 0)
+        overlay.stop() // what a display change or mode switch does
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        XCTAssertTrue(visiblePanels().subtracting(before).isEmpty)
+    }
+
+    // MARK: - Docked butterfly
+
+    func testDragDistanceIsMeasuredOnScreenWhileTheHandleWindowMoves() throws {
+        var lastDY: CGFloat = 0
+        let window = DockedButterflyHandleWindow(frame: NSRect(x: 200, y: 200, width: 40, height: 40), onDrag: { _, dy in lastDY = dy }, onDragEnd: {}, onClick: {})
+        defer { window.orderOut(nil) }
+        let view = try XCTUnwrap(window.contentView)
+        func event(_ type: NSEvent.EventType, y: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: 10, y: y), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+
+        view.mouseDown(with: event(.leftMouseDown, y: 10))
+        view.mouseDragged(with: event(.leftMouseDragged, y: 30)) // mouse up 20
+        XCTAssertEqual(lastDY, 20)
+        window.setFrameOrigin(NSPoint(x: 200, y: 220))            // overlay follows
+        view.mouseDragged(with: event(.leftMouseDragged, y: 20)) // mouse up 30 in total
+        XCTAssertEqual(lastDY, 30)
+    }
+
+    func testParkedButterflyPicksUpASizeChange() throws {
+        let overlay = DockedOverlay(screen: try XCTUnwrap(NSScreen.screens.first), edge: .right, positionFraction: 0.5)
+        defer { overlay.stop() }
+        overlay.parkNow(pinnedAssetIndex: 0, displayWidth: 36)
+        let small = try XCTUnwrap(overlay.butterfly).frame
+        overlay.applyAppearance(pinnedAssetIndex: 0, displayWidth: 86)
+        let large = try XCTUnwrap(overlay.butterfly).frame
+        XCTAssertGreaterThan(large.width, small.width * 2)
+        XCTAssertEqual(large.midY, small.midY, accuracy: 1)
+    }
+
+    func testFollowedWindowIsConvertedIntoTheDockScreen() {
+        let size = CGSize(width: 1440, height: 900)
+        // Docked screen to the right of another display.
+        let onScreen = DockedOverlay.localCorner(of: CGRect(x: 2000, y: 100, width: 600, height: 400), screenOrigin: CGPoint(x: 1920, y: 0), screenSize: size)
+        XCTAssertEqual(onScreen, CGPoint(x: 680, y: 500))
+        // A window on the other display must not push the butterfly out of sight.
+        let elsewhere = DockedOverlay.localCorner(of: CGRect(x: 0, y: 0, width: 800, height: 600), screenOrigin: CGPoint(x: 1920, y: 0), screenSize: size)
+        XCTAssertEqual(elsewhere, CGPoint(x: 20, y: 600))
+    }
+
+    // MARK: - Config
+
+    func testUnreadableConfigIsKeptNotOverwritten() throws {
+        let file = try tempDir().appendingPathComponent("config.json")
+        let typo = Data("{ \"minMinutes\": 5, }}".utf8)
+        try typo.write(to: file)
+        _ = ConfigStore.load(from: file)
+        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("broken")), typo)
+    }
+
+    func testHandEditedValuesCannotCrashOrSpam() throws {
+        var config = Config.default
+        config.minMinutes = 90
+        config.maxMinutes = 45          // inverted range traps Double.random
+        config.customIntervalSeconds = 0
+        config.restingSeconds = -1
+        let file = try tempDir().appendingPathComponent("config.json")
+        ConfigStore.save(config, to: file)
+
+        var loaded = ConfigStore.load(from: file)
+        XCTAssertGreaterThanOrEqual(loaded.maxMinutes, loaded.minMinutes)
+        XCTAssertGreaterThanOrEqual(loaded.randomIntervalSeconds(), 10)
+        XCTAssertGreaterThanOrEqual(loaded.restingSeconds, 2)
+        loaded.customIntervalSeconds = nil
+        XCTAssertEqual(loaded.randomIntervalSeconds(), 90 * 60)
+    }
+
+    // MARK: - Activity
+
+    func testSleepCountsAsABreak() {
+        let tracker = ActivityTracker()
+        var now = Date()
+        for _ in 0..<10 {
+            tracker.tick(now: now, idle: 0)
+            now += 20
+        }
+        XCTAssertGreaterThan(tracker.continuousActiveSeconds, 0)
+        // Eight hours asleep, then a keypress wakes the Mac.
+        tracker.tick(now: now + 8 * 3600, idle: 0)
+        XCTAssertLessThanOrEqual(tracker.continuousActiveSeconds, 20)
+    }
+
+    // MARK: - Updating
+
+    private func runShell(_ command: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-c", command]
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    func testFailedInstallKeepsTheOldAppAndReportsFailure() throws {
+        let dir = try tempDir()
+        let installed = dir.appendingPathComponent("It's Butterfly.app")
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: installed.appendingPathComponent("version"))
+
+        let status = try runShell(SelfUpdater.installCommand(source: dir.appendingPathComponent("missing").path, destination: installed.path))
+
+        XCTAssertNotEqual(status, 0)
+        XCTAssertEqual(try String(contentsOf: installed.appendingPathComponent("version"), encoding: .utf8), "old")
+    }
+
+    func testSuccessfulInstallReplacesTheOldApp() throws {
+        let dir = try tempDir()
+        let installed = dir.appendingPathComponent("It's Butterfly.app")
+        let source = dir.appendingPathComponent("new.app")
+        for (url, name) in [(installed, "stale"), (source, "fresh")] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try Data().write(to: url.appendingPathComponent(name))
+        }
+
+        let status = try runShell(SelfUpdater.installCommand(source: source.path, destination: installed.path))
+
+        XCTAssertEqual(status, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: installed.path), ["fresh"])
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)), ["It's Butterfly.app", "new.app"])
+    }
+
+    func testOnlyAButterflyAppIsAccepted() throws {
+        XCTAssertFalse(SelfUpdater.isButterflyApp(try tempDir()))
+    }
+
+    private func fakeApp(version: String) throws -> URL {
+        let app = try tempDir().appendingPathComponent("Butterfly.app")
+        let macOS = app.appendingPathComponent("Contents/MacOS")
+        try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: macOS.appendingPathComponent("Butterfly").path, contents: Data(), attributes: [.posixPermissions: 0o755])
+        let info = ["CFBundleIdentifier": "com.kavii.butterfly", "CFBundleShortVersionString": version]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        return app
+    }
+
+    func testAnAppIsOnlyAcceptedAtOrAboveTheAdvertisedVersion() throws {
+        let app = try fakeApp(version: "1.0.10")
+        XCTAssertTrue(SelfUpdater.isButterflyApp(app, atLeast: "1.0.10"))
+        XCTAssertTrue(SelfUpdater.isButterflyApp(app, atLeast: "1.0.9"))
+        XCTAssertFalse(SelfUpdater.isButterflyApp(app, atLeast: "1.0.11"))
+    }
+
+    func testVersionsCompareByNumberNotByText() {
+        XCTAssertTrue(UpdateChecker.isNewer("1.0.41", than: "1.0.9"))
+        XCTAssertFalse(UpdateChecker.isNewer("1.0.40", than: "1.0.40"))
+        XCTAssertFalse(UpdateChecker.isNewer("1.0.39", than: "1.0.40"))
+        XCTAssertTrue(UpdateChecker.isNewer("1.1", than: "1.0.40"))
+    }
+}

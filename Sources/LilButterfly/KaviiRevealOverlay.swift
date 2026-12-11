@@ -9,6 +9,7 @@ final class KaviiRevealOverlay {
     private let screenFrame: CGRect
     private var butterflies: [ButterflyView] = []
     private var isBusy = false
+    var isAvailable: Bool { !isBusy }
 
     /// Distinct ways the word can assemble, inspired by common particle-text
     /// reveal patterns (converge/burst/sweep/scatter): a single fixed motion

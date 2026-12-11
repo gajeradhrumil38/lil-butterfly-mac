@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var updateStatusIcon = makeStatusIcon(updateAvailable: true)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        quitOlderCopies()
         activityTracker.start()
         rebuildOverlays()
         NotificationCenter.default.addObserver(self, selector: #selector(rebuildOverlays), name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -113,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let welcomeMessage = "Hi there — just a gentle reminder to pause sometimes. I know you're hardworking and dedicated, but you deserve rest too. Made with a lot of care, just for you 🦋"
 
     @discardableResult
-    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false) -> Bool {
+    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, announcement: String? = nil) -> Bool {
         guard manualOverride || !config.paused else { return false }
         guard manualOverride || !config.suppressDuringMeetings ||
                 (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()) else { return false }
@@ -122,7 +123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // whichever visit was about to happen anyway (scheduled or manual),
         // once per newly-detected version, so it stays quiet and low-key
         // rather than interrupting on its own.
-        let pendingUpdate = latestRelease.flatMap { release in
+        // In quiet hours a scheduled visit gets gentle mode only (the last
+        // branch): no update card, check-in or activity nudge.
+        let gentleOnly = !manualOverride && announcement == nil && config.isQuietHour()
+        let pendingUpdate = gentleOnly || announcement != nil ? nil : latestRelease.flatMap { release in
             updateReminderShownForVersion == release.version ? nil : release
         }
         let message: String
@@ -139,7 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // so a failed dispatch (no available overlay) doesn't burn it.
         var markActivityNudgeShown: (() -> Void)?
         var companionVisit = false
-        if let forcedCheckIn {
+        if let announcement {
+            message = announcement
+            restingSeconds = max(config.restingSeconds, 14)
+        } else if let forcedCheckIn {
             checkIn = forcedCheckIn
             message = forcedCheckIn.question
             restingSeconds = max(config.restingSeconds, 14)
@@ -148,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actionTitle = "Update Now"
             onTapped = { [weak self] in self?.startSelfUpdate(release: pendingUpdate) }
             restingSeconds = max(config.restingSeconds, 14)
-        } else if activityTracker.continuousActiveSeconds >= ActivityTracker.longSessionThreshold
+        } else if !gentleOnly && activityTracker.continuousActiveSeconds >= ActivityTracker.longSessionThreshold
                     && !activityTracker.hasShownLongSessionNudgeThisSession {
             // A real uninterrupted multi-hour stretch gets the stronger,
             // zero-tap reset rather than competing with the plain random
@@ -158,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = content.question
             restingSeconds = max(config.restingSeconds, 14)
             markActivityNudgeShown = { [weak self] in self?.activityTracker.markLongSessionNudgeShown() }
-        } else if activityTracker.secondsSinceLastEyeRestPrompt >= activityTracker.currentEyeRestInterval {
+        } else if !gentleOnly && activityTracker.secondsSinceLastEyeRestPrompt >= activityTracker.currentEyeRestInterval {
             // The eye-rest check-in fires from real continuous screen time
             // (tracked by ActivityTracker — every 2 hours normally,
             // tightening to 1 hour after 3 unbroken hours and 40 minutes
@@ -171,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = content.question
             restingSeconds = max(config.restingSeconds, 14)
             markActivityNudgeShown = { [weak self] in self?.activityTracker.markEyeRestShown() }
-        } else if activityTracker.secondsSinceLastBlinkBreak >= ActivityTracker.blinkBreakInterval {
+        } else if !gentleOnly && activityTracker.secondsSinceLastBlinkBreak >= ActivityTracker.blinkBreakInterval {
             // A different, much lower-friction ask than the 20-20-20
             // reset — screens cut blink rate the whole time you're
             // looking at one (a dry-eye/tear-film problem the 20-20-20
@@ -182,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = content.question
             restingSeconds = max(config.restingSeconds, 10)
             markActivityNudgeShown = { [weak self] in self?.activityTracker.markBlinkBreakShown() }
-        } else if forceCompanionVisit || (config.mode == "roaming" && config.isCompanionVisitEligible() && Double.random(in: 0..<1) < (1.0 / 15.0)) {
+        } else if !gentleOnly && config.mode == "roaming" && (forceCompanionVisit || (config.isCompanionVisitEligible() && Double.random(in: 0..<1) < (1.0 / 15.0))) {
             // A rare surprise, not a schedule: eligible again roughly a
             // week after the last one (see Config.isCompanionVisitEligible),
             // but only actually happens on about 1 in 15 eligible visits
@@ -194,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = Self.companionVisitMessages.randomElement()!
             companionVisit = true
             restingSeconds = max(config.restingSeconds, 8)
-        } else if Double.random(in: 0..<1) < (1.0 / 12.0) {
+        } else if !gentleOnly && Double.random(in: 0..<1) < (1.0 / 12.0) {
             // Rare, occasional — folded into a visit that was going to
             // happen anyway (scheduled or manual), same as the update
             // reminder, never a separate interruption. The update reminder
@@ -214,15 +221,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message = randomMessage
         }
 
+        if let checkIn {
+            restingSeconds = max(restingSeconds, checkIn.style.minimumRestingSeconds)
+        }
+
         let displayWidth = ButterflySize.width(forIndex: config.butterflySizeIndex)
         let dispatched: Bool
         if config.mode == "docked" || config.mode == "window" {
-            if let dockedOverlay {
-                dockedOverlay.visit(message: message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: displayWidth, restingSeconds: restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: checkIn)
-                dispatched = true
-            } else {
-                dispatched = false
-            }
+            dispatched = dockedOverlay?.visit(message: message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: displayWidth, restingSeconds: restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: checkIn) ?? false
         } else if let overlay = overlays.filter({ $0.isAvailable }).randomElement() {
             overlay.visit(message: message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: displayWidth, restingSeconds: restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: checkIn, withCompanion: companionVisit)
             dispatched = true
@@ -239,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if dispatched {
             markActivityNudgeShown?()
         }
-        if dispatched, companionVisit {
+        if dispatched, companionVisit, !forceCompanionVisit {
             config.lastCompanionVisitDate = Date()
             ConfigStore.save(config)
         }
@@ -442,7 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addToggle(
             to: menu,
             title: "Meeting Reminder",
-            detail: "15 min before",
+            detail: "\(config.meetingReminderMinutes) min before",
             symbol: "bell",
             isOn: config.meetingReminderEnabled,
             action: #selector(meetingReminderSwitchChanged(_:))
@@ -600,7 +606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // the dev build (caught in a debugger: one menu Update click did
         // exactly that). Dev builds act out the progress card instead,
         // without touching the real install.
-        if Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") == nil {
+        if isDevBuild {
             if fromCard {
                 // Plays the whole real sequence (updating -> done -> exit)
                 // so the motion can be checked, just without installing.
@@ -622,9 +628,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateChecker.check { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
-                let fresh = (try? result.get()) ?? nil
-                if let fresh { self.latestRelease = fresh }
-                self.install(fresh ?? release, fromCard: fromCard, didNotRelaunch: didNotRelaunch)
+                var target = release
+                switch result {
+                case .success(let fresh?):
+                    target = fresh
+                    self.latestRelease = fresh
+                case .success(nil):
+                    // Nothing newer any more (the release was withdrawn):
+                    // drop the dot instead of installing the stale one.
+                    self.isUpdating = false
+                    self.latestRelease = nil
+                    self.configureStatusIcon(updateAvailable: false)
+                    if let menu = self.statusItem?.menu { self.rebuildMenu(menu) }
+                    didNotRelaunch(cardLine: "You're already up to date.", notice: "Butterfly is up to date.")
+                    return
+                case .failure:
+                    break
+                }
+                self.install(target, fromCard: fromCard, didNotRelaunch: didNotRelaunch)
             }
         }
     }
@@ -637,7 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if fromCard { NotificationCenter.default.post(name: .butterflyUpdateDidNotRelaunch, object: "Opened the download page instead.") }
             return
         }
-        selfUpdater.update(downloadURL: downloadURL, beforeRelaunch: { relaunch in
+        selfUpdater.update(downloadURL: downloadURL, version: release.version, beforeRelaunch: { relaunch in
             guard fromCard else { relaunch(); return }
             // The card plays its completion + exit, then relaunches. If no
             // card is listening (the user closed it with the x while it
@@ -739,7 +760,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return icon
     }
 
+    /// A copy left running after a newer one was installed keeps showing the
+    /// update dot, next to the new one. The newest launch wins.
+    private func quitOlderCopies() {
+        guard let identifier = Bundle.main.bundleIdentifier else { return }
+        let me = NSRunningApplication.current
+        for other in NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        where other != me && (other.launchDate ?? .distantPast) < (me.launchDate ?? Date()) {
+            other.terminate()
+        }
+    }
+
+    /// `swift run` builds have no bundle version, so there is nothing to
+    /// compare a release against.
+    private var isDevBuild: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") == nil
+    }
+
     private func checkForUpdates(showResult: Bool) {
+        guard !isDevBuild else {
+            if showResult { showUpdateMessage("Dev build — updates are off here.") }
+            return
+        }
         updateChecker.check { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -844,11 +886,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func frequencyTapped(_ sender: NSMenuItem) { guard let pair = sender.representedObject as? [Int], pair.count == 2 else { return }; config.minMinutes = pair[0]; config.maxMinutes = pair[1]; config.customIntervalSeconds = nil; ConfigStore.save(config); scheduleNext() }
     @objc private func intervalSliderMoved(_ sender: NSSlider) { guard let view = sender.superview as? IntervalSliderView else { return }; config.customIntervalSeconds = view.sliderMoved(); ConfigStore.save(config); scheduleNext() }
-    @objc private func sizeSliderMoved(_ sender: NSSlider) { guard let view = sender.superview as? SizeSliderView else { return }; config.butterflySizeIndex = view.sliderMoved(); ConfigStore.save(config) }
+    @objc private func sizeSliderMoved(_ sender: NSSlider) { guard let view = sender.superview as? SizeSliderView else { return }; config.butterflySizeIndex = view.sliderMoved(); ConfigStore.save(config); applyDockedAppearance() }
     @objc private func restingSliderMoved(_ sender: NSSlider) { guard let view = sender.superview as? RestingSliderView else { return }; config.restingSeconds = view.sliderMoved(); ConfigStore.save(config) }
     @objc private func modeTapped(_ sender: NSMenuItem) { guard let mode = sender.representedObject as? String, mode != config.mode else { return }; config.mode = mode; ConfigStore.save(config); rebuildOverlays() }
     @objc private func dockEdgeTapped(_ sender: NSMenuItem) { guard let raw = sender.representedObject as? String, let edge = ScreenEdge(rawValue: raw) else { return }; config.dockEdge = raw; config.dockPositionFraction = nil; ConfigStore.save(config); dockedOverlay?.updateEdge(edge, positionFraction: nil) }
-    @objc private func assetTapped(_ sender: NSMenuItem) { guard let index = sender.representedObject as? Int else { return }; config.pinnedAssetIndex = index == -1 ? nil : index; ConfigStore.save(config) }
+    @objc private func assetTapped(_ sender: NSMenuItem) { guard let index = sender.representedObject as? Int else { return }; config.pinnedAssetIndex = index == -1 ? nil : index; ConfigStore.save(config); applyDockedAppearance() }
+
+    private func applyDockedAppearance() {
+        dockedOverlay?.applyAppearance(pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex))
+    }
 
     @objc private func quietHoursSwitchChanged(_ sender: NSSwitch) {
         config.quietHoursEnabled = sender.state == .on
@@ -868,7 +914,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func kaviiTapped() {
         guard let screen = preferredScreen else { return }
-        if kaviiRevealOverlay == nil { kaviiRevealOverlay = KaviiRevealOverlay(screen: screen) }
+        // Rebuilt for each show so it matches the current displays.
+        if kaviiRevealOverlay?.isAvailable ?? true { kaviiRevealOverlay = KaviiRevealOverlay(screen: screen) }
         kaviiRevealOverlay?.show()
     }
 
@@ -884,7 +931,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         remindedMeetingID = nil
         guard config.meetingReminderEnabled else { return }
         meetingCalendar.requestAccess { [weak self] granted in
-            guard let self, granted else { return }
+            // The permission prompt can be answered after the toggle changed.
+            guard let self, granted, self.config.meetingReminderEnabled else { return }
+            self.meetingReminderTimer?.invalidate()
             self.meetingReminderTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
                 self?.checkMeetingReminder()
             }
@@ -897,10 +946,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let meeting = meetingCalendar.nextVideoMeeting() else { return }
         let secondsUntilMeeting = meeting.startDate.timeIntervalSinceNow
         let reminderWindow = Double(config.meetingReminderMinutes * 60)
+        // Recurring events share one identifier, so include the start time.
+        let reminderID = "\(meeting.identifier)@\(meeting.startDate.timeIntervalSince1970)"
         guard secondsUntilMeeting > 0, secondsUntilMeeting <= reminderWindow,
-              remindedMeetingID != meeting.identifier else { return }
-        remindedMeetingID = meeting.identifier
-        fireVisit()
+              remindedMeetingID != reminderID else { return }
+        let minutes = max(1, Int((secondsUntilMeeting / 60).rounded()))
+        // Left unmarked if it couldn't be shown, so the next tick retries.
+        if fireVisit(announcement: "Your call starts in \(minutes) min — a sip of water first? 🦋") {
+            remindedMeetingID = reminderID
+        }
     }
     @objc private func quitTapped() { NSApplication.shared.terminate(nil) }
 }

@@ -1,6 +1,6 @@
 # Publish a Butterfly update
 
-The GitHub workflow creates one universal `Butterfly.app` download that runs on Apple Silicon and Intel Macs.
+The GitHub workflow creates one `Butterfly.app` download for Apple Silicon Macs. Intel Macs are not supported.
 
 ## Local development
 
@@ -23,7 +23,7 @@ git tag v1.0.1
 git push origin main --follow-tags
 ```
 
-The workflow builds arm64 and x86_64 executables, combines them into one universal app, and publishes `Butterfly-1.0.1.zip`. Installed copies discover the release through **Check for Updates…**.
+The workflow builds an arm64 app and publishes `Butterfly-1.0.1.zip`. Installed copies discover the release through **Check for Updates…**.
 
 ## Publish the website
 

@@ -75,6 +75,12 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 1
 fi
 
+# Releases are built for Apple Silicon only. (uname would say x86_64 under Rosetta.)
+if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]]; then
+    echo "Butterfly needs a Mac with Apple Silicon (M1 or newer)."
+    exit 1
+fi
+
 echo "🦋 Finding the newest Butterfly…"
 RELEASE_JSON="$(curl -fsSL "$RELEASE_API")" || {
     echo "Could not find Butterfly. Please check the internet connection and try again."
@@ -106,6 +112,11 @@ if [[ -z "$SOURCE_APP" ]]; then
 fi
 
 osascript -e 'tell application "Butterfly" to quit' >/dev/null 2>&1 || true
+# Wait for it to exit, or `open` below would only reactivate the old copy.
+for _ in {1..50}; do
+    pgrep -x Butterfly >/dev/null || break
+    sleep 0.1
+done
 
 if [[ -w "/Applications" ]]; then
     ditto "$SOURCE_APP" "$DESTINATION"
