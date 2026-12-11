@@ -42,6 +42,12 @@ final class BubbleView: NSView {
         )
     }
 
+    /// Where a card's bottom edge goes, keeping all of it on screen and below
+    /// the camera notch. `topSafeInset` is 0 on screens without one.
+    static func clampedY(_ preferred: CGFloat, height: CGFloat, screenHeight: CGFloat, topSafeInset: CGFloat) -> CGFloat {
+        max(8, min(preferred, screenHeight - topSafeInset - height - 8))
+    }
+
     private static let choiceRowHeight: CGFloat = 32
     private var choiceFrames: [CGRect] = []
 

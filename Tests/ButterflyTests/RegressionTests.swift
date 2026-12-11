@@ -310,4 +310,12 @@ final class RegressionTests: XCTestCase {
         defer { shield.orderOut(nil) }
         XCTAssertTrue(receivesClick(shield, at: NSPoint(x: 705, y: 305)), "an empty part of the card")
     }
+
+    func testCardsStayBelowTheNotch() {
+        // A tall card beside a butterfly resting near the top of a notched screen.
+        let y = BubbleView.clampedY(890, height: 120, screenHeight: 982, topSafeInset: 32)
+        XCTAssertEqual(y + 120, 982 - 32 - 8)
+        XCTAssertEqual(BubbleView.clampedY(400, height: 120, screenHeight: 982, topSafeInset: 32), 400)
+        XCTAssertEqual(BubbleView.clampedY(-50, height: 120, screenHeight: 982, topSafeInset: 0), 8)
+    }
 }

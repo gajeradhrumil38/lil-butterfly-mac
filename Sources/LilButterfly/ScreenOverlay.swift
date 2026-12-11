@@ -156,8 +156,8 @@ final class ScreenOverlay {
             let x = onRightHalf
                 ? point.x - butterfly.frame.width / 2 - bubble.frame.width - 10
                 : point.x + butterfly.frame.width / 2 + 10
-            let y = min(screenFrame.height - bubble.frame.height - 8, point.y - bubble.frame.height / 2 + 10)
-            bubble.setFrameOrigin(CGPoint(x: x, y: max(8, y)))
+            let y = BubbleView.clampedY(point.y - bubble.frame.height / 2 + 10, height: bubble.frame.height, screenHeight: screenFrame.height, topSafeInset: topSafeInset)
+            bubble.setFrameOrigin(CGPoint(x: x, y: y))
 
             if let closeWindow = self.closeWindow {
                 closeWindow.setFrame(closeTargetFrameOnScreen(), display: true)
