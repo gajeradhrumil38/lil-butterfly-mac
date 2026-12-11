@@ -17,7 +17,7 @@ APP_VERSION=1.0.0 ./scripts/make_app_bundle.sh
 ## Choose the version number
 
 - **Small fix** (`1.1.1` → `1.1.2`): users see only the menu bar dot and the Update menu item.
-- **Main update** (`1.1.x` → `1.2.0`): users also get one butterfly card with **Update Now**.
+- **Main update** (`1.1.x` → `1.2.0`): users also get a butterfly card with **Update Now**, repeated a day later while not installed, three times at most.
 
 ## Publish
 

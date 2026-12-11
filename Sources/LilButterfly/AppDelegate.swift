@@ -16,11 +16,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var remindedMeetingID: String?
     private var latestRelease: GitHubRelease?
     private var isUpdating = false
-    /// The release series ("1.2") already announced with a card, so each main
-    /// update gets one message, even across restarts.
-    private var announcedUpdateSeries: String? {
-        get { UserDefaults.standard.string(forKey: "announcedUpdateSeries") }
-        set { UserDefaults.standard.set(newValue, forKey: "announcedUpdateSeries") }
+    /// How often the current main update's card has been shown, kept across
+    /// restarts.
+    private var updateReminder: UpdateReminder {
+        get {
+            UserDefaults.standard.data(forKey: "updateReminder")
+                .flatMap { try? JSONDecoder().decode(UpdateReminder.self, from: $0) } ?? UpdateReminder()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "updateReminder") }
+    }
+
+    private func markUpdateShown(_ release: GitHubRelease) {
+        updateReminder.markShown(UpdateChecker.series(of: release.version))
     }
 
     /// The release that still deserves a card. Small fixes never do: they
@@ -28,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var unannouncedMainUpdate: GitHubRelease? {
         guard let release = latestRelease,
               UpdateChecker.isMainUpdate(release.version, from: installedVersion),
-              announcedUpdateSeries != UpdateChecker.series(of: release.version)
+              updateReminder.isDue(for: UpdateChecker.series(of: release.version))
         else { return nil }
         return release
     }
@@ -260,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // (no available overlay) shouldn't burn the one-time chance to
         // surface this version's reminder.
         if dispatched, let pendingUpdate {
-            announcedUpdateSeries = UpdateChecker.series(of: pendingUpdate.version)
+            markUpdateShown(pendingUpdate)
         }
         if dispatched {
             markActivityNudgeShown?()
@@ -874,7 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                 message: "A new Butterfly (v\(release.version)) is ready.",
                                 actionTitle: "Update Now"
                             ) { [weak self] in self?.startSelfUpdate(release: release) }
-                            if shown { self.announcedUpdateSeries = UpdateChecker.series(of: release.version) }
+                            if shown { self.markUpdateShown(release) }
                         } else {
                             self.showUpdateMessage("Butterfly is up to date.")
                         }
@@ -925,8 +932,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// a wrong idle-time API argument), the one channel that would have
     /// told people to update was dead too, and they had no way to learn
     /// the fix existed. This delivers it independently of the visit
-    /// scheduler, right when a check finds a newer version: once per
-    /// main update, and only when a gentle moment (not paused, not
+    /// scheduler, right when a check finds a newer version: for main
+    /// updates (repeating as UpdateReminder allows), and only when a gentle moment (not paused, not
     /// quiet hours, not in a meeting, someone actually at the keyboard).
     /// If it can't show now, the next periodic re-check simply tries again.
     @discardableResult
@@ -938,7 +945,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             message: "A new Butterfly (v\(release.version)) is ready.",
             actionTitle: "Update Now"
         ) { [weak self] in self?.startSelfUpdate(release: release) }
-        if shown { announcedUpdateSeries = UpdateChecker.series(of: release.version) }
+        if shown { markUpdateShown(release) }
         return shown
     }
 

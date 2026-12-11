@@ -345,4 +345,21 @@ final class RegressionTests: XCTestCase {
         let wanted = DockedMotion(venture: CGPoint(x: 400, y: 300), assetIndex: 3)
         XCTAssertEqual(overlay.visit(message: "Hi", pinnedAssetIndex: nil, displayWidth: 56, restingSeconds: 1, motion: wanted), wanted)
     }
+
+    func testMissedUpdateCardComesBackDailyThreeTimesAtMost() {
+        var reminder = UpdateReminder()
+        let start = Date()
+        let day = UpdateReminder.gap
+        XCTAssertTrue(reminder.isDue(for: "1.4", now: start))
+        reminder.markShown("1.4", now: start)
+        XCTAssertFalse(reminder.isDue(for: "1.4", now: start + day - 60))
+        XCTAssertTrue(reminder.isDue(for: "1.4", now: start + day))
+        reminder.markShown("1.4", now: start + day)
+        reminder.markShown("1.4", now: start + 2 * day)
+        XCTAssertFalse(reminder.isDue(for: "1.4", now: start + 30 * day))
+        // The next main update starts its own count.
+        XCTAssertTrue(reminder.isDue(for: "1.5", now: start + 2 * day))
+        reminder.markShown("1.5", now: start + 2 * day)
+        XCTAssertEqual(reminder.shows, 1)
+    }
 }
