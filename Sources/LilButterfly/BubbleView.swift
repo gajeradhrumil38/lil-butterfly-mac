@@ -342,7 +342,8 @@ final class BubbleView: NSView {
         circle.layer?.cornerRadius = restDiameter / 2
         addSubview(circle)
 
-        setLiveText("Breathe in...")
+        setLiveText(CheckInContent.breatheInLine)
+        Haptics.tap()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 5
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -350,7 +351,8 @@ final class BubbleView: NSView {
             circle.layer?.cornerRadius = maxDiameter / 2
         }, completionHandler: { [weak self] in
             guard let self else { return }
-            self.setLiveText("breathe out...")
+            self.setLiveText(CheckInContent.breatheOutLine)
+            Haptics.tap()
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 5
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -358,6 +360,7 @@ final class BubbleView: NSView {
                 circle.layer?.cornerRadius = restDiameter / 2
             }, completionHandler: {
                 circle.removeFromSuperview()
+                Haptics.tap()
                 completion()
             })
         })

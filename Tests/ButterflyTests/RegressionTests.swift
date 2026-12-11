@@ -232,4 +232,27 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(CheckInContent.readingHold(for: String(repeating: "word ", count: 60)), 5.0)
         XCTAssertEqual(CheckInContent.readingHold(for: "⚡  Fully charged"), CheckInContent.readingHold(for: "Fully charged"))
     }
+
+    func testOnlyAMainVersionChangeEarnsACard() {
+        XCTAssertFalse(UpdateChecker.isMainUpdate("1.1.2", from: "1.1.1"))
+        XCTAssertTrue(UpdateChecker.isMainUpdate("1.2.0", from: "1.1.9"))
+        XCTAssertTrue(UpdateChecker.isMainUpdate("2.0.0", from: "1.9.0"))
+        XCTAssertFalse(UpdateChecker.isMainUpdate("1.1.0", from: "1.2.0"))
+        XCTAssertEqual(UpdateChecker.series(of: "1.2.7"), "1.2")
+    }
+
+    func testWelcomeBackNeedsARealBreakAndIsNotRepeated() {
+        var greeting = WakeGreeting()
+        let start = Date()
+        greeting.sleep(at: start)
+        greeting.sleep(at: start + 600) // the system sleeping after the display
+        XCTAssertEqual(greeting.wake(at: start + 3600), 3600)
+        XCTAssertNil(greeting.wake(at: start + 3601), "the second wake notification is ignored")
+
+        XCTAssertFalse(greeting.shouldGreet(after: 5 * 60, at: start + 3600))
+        XCTAssertTrue(greeting.shouldGreet(after: 3600, at: start + 3600))
+        greeting.markGreeted(at: start + 3600)
+        XCTAssertFalse(greeting.shouldGreet(after: 3600, at: start + 2 * 3600))
+        XCTAssertTrue(greeting.shouldGreet(after: 3600, at: start + 5 * 3600))
+    }
 }

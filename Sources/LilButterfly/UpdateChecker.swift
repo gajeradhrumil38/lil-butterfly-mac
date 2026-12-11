@@ -75,6 +75,17 @@ final class UpdateChecker {
         }.resume()
     }
 
+    /// "1.2" for 1.2.7. A change here is a main update and earns a card; a
+    /// change in the last number only gets the menu bar dot.
+    static func series(of version: String) -> String {
+        let parts = versionParts(version)
+        return "\(parts.first ?? 0).\(parts.count > 1 ? parts[1] : 0)"
+    }
+
+    static func isMainUpdate(_ remote: String, from local: String) -> Bool {
+        isNewer(series(of: remote), than: series(of: local))
+    }
+
     static func isNewer(_ remote: String, than local: String) -> Bool {
         let remoteParts = versionParts(remote)
         let localParts = versionParts(local)

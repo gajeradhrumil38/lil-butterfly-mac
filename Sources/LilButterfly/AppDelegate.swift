@@ -15,12 +15,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var remindedMeetingID: String?
     private var latestRelease: GitHubRelease?
     private var isUpdating = false
-    /// The release already announced with a card, so each version gets one
-    /// message, even across restarts. The menu bar dot stays until updated.
-    private var updateReminderShownForVersion: String? {
-        get { UserDefaults.standard.string(forKey: "announcedUpdateVersion") }
-        set { UserDefaults.standard.set(newValue, forKey: "announcedUpdateVersion") }
+    /// The release series ("1.2") already announced with a card, so each main
+    /// update gets one message, even across restarts.
+    private var announcedUpdateSeries: String? {
+        get { UserDefaults.standard.string(forKey: "announcedUpdateSeries") }
+        set { UserDefaults.standard.set(newValue, forKey: "announcedUpdateSeries") }
     }
+
+    /// The release that still deserves a card. Small fixes never do: they
+    /// show only as the menu bar dot and the menu's Update item.
+    private var unannouncedMainUpdate: GitHubRelease? {
+        guard let release = latestRelease,
+              UpdateChecker.isMainUpdate(release.version, from: installedVersion),
+              announcedUpdateSeries != UpdateChecker.series(of: release.version)
+        else { return nil }
+        return release
+    }
+
+    private var wakeGreeting = WakeGreeting()
+    private var settlingUntil = Date.distantPast
     private var updateCheckTimer: Timer?
     private lazy var updateChecker = UpdateChecker(currentVersion: installedVersion)
     private lazy var selfUpdater = SelfUpdater()
@@ -38,7 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu(menu); scheduleNext(); updateMeetingReminderTimer()
         checkForUpdates(showResult: false)
         startPeriodicUpdateChecks()
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(checkForUpdatesAfterWake), name: NSWorkspace.didWakeNotification, object: nil)
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            workspace.addObserver(self, selector: #selector(macWentToSleep), name: name, object: nil)
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            workspace.addObserver(self, selector: #selector(macWokeUp), name: name, object: nil)
+        }
         announceUpdateIfJustInstalled()
         // A dedicated centered moment — a ring of butterflies bringing the
         // message, not an ordinary edge-in roaming visit — rather than
@@ -128,9 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // In quiet hours a scheduled visit gets gentle mode only (the last
         // branch): no update card, check-in or activity nudge.
         let gentleOnly = !manualOverride && announcement == nil && config.isQuietHour()
-        let pendingUpdate = gentleOnly || announcement != nil ? nil : latestRelease.flatMap { release in
-            updateReminderShownForVersion == release.version ? nil : release
-        }
+        let pendingUpdate = gentleOnly || announcement != nil ? nil : unannouncedMainUpdate
         let message: String
         var onTapped: (() -> Void)?
         var actionTitle: String?
@@ -242,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // (no available overlay) shouldn't burn the one-time chance to
         // surface this version's reminder.
         if dispatched, let pendingUpdate {
-            updateReminderShownForVersion = pendingUpdate.version
+            announcedUpdateSeries = UpdateChecker.series(of: pendingUpdate.version)
         }
         if dispatched {
             markActivityNudgeShown?()
@@ -306,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         testMenu.minimumWidth = 250
         addItem(to: testMenu, title: "Show Butterfly (with a Friend)", action: #selector(showCompanionVisitTapped), symbol: "sparkles")
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
+        addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
         let checkInTestMenu = NSMenu(title: "Interactive Check-In")
         checkInTestMenu.minimumWidth = 240
@@ -576,6 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let style = (sender.representedObject as? String).flatMap(CheckInStyle.init(rawValue:))
         _ = fireVisit(manualOverride: true, forcedCheckIn: style.map(CheckInContent.make) ?? CheckInContent.random())
     }
+    @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {
         guard let latestRelease else { return }
@@ -620,6 +639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         isUpdating = true
+        if !fromCard { Haptics.tap() } // a card's button already taps on click
         if let menu = statusItem?.menu { rebuildMenu(menu) }
         // `release` is whatever the last check found — up to 6 hours old
         // by the time someone clicks. Several releases can land in that
@@ -780,9 +800,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") == nil
     }
 
-    private func checkForUpdates(showResult: Bool) {
+    /// `then` reports whether an update card went up.
+    private func checkForUpdates(showResult: Bool, then: ((Bool) -> Void)? = nil) {
         guard !isDevBuild else {
             if showResult { showUpdateMessage("Dev build — updates are off here.") }
+            then?(false)
             return
         }
         updateChecker.check { [weak self] result in
@@ -793,22 +815,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.latestRelease = release
                     self.configureStatusIcon(updateAvailable: release != nil)
                     if let menu = self.statusItem?.menu { self.rebuildMenu(menu) }
-                    if !showResult { self.nudgeAboutUpdateIfNeeded() }
+                    let nudged = !showResult && self.nudgeAboutUpdateIfNeeded()
+                    defer { then?(nudged) }
                     if showResult {
                         if let release {
                             let shown = self.presentBubbleNotice(
                                 message: "A new Butterfly (v\(release.version)) is ready.",
                                 actionTitle: "Update Now"
                             ) { [weak self] in self?.startSelfUpdate(release: release) }
-                            if shown { self.updateReminderShownForVersion = release.version }
+                            if shown { self.announcedUpdateSeries = UpdateChecker.series(of: release.version) }
                         } else {
                             self.showUpdateMessage("Butterfly is up to date.")
                         }
                     }
                 case .failure(let error) where showResult:
                     self.showUpdateMessage("Could not check for updates.\n\(error.localizedDescription)")
+                    then?(false)
                 case .failure:
-                    break
+                    then?(false)
                 }
             }
         }
@@ -851,21 +875,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// told people to update was dead too, and they had no way to learn
     /// the fix existed. This delivers it independently of the visit
     /// scheduler, right when a check finds a newer version: once per
-    /// version, and only when a gentle moment (not paused, not
+    /// main update, and only when a gentle moment (not paused, not
     /// quiet hours, not in a meeting, someone actually at the keyboard).
     /// If it can't show now, the next periodic re-check simply tries again.
-    private func nudgeAboutUpdateIfNeeded() {
-        guard let release = latestRelease,
-              updateReminderShownForVersion != release.version,
-              !isUpdating, !config.paused, !config.isQuietHour(),
-              !activityTracker.isIdle,
-              !config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive())
-        else { return }
+    @discardableResult
+    private func nudgeAboutUpdateIfNeeded() -> Bool {
+        guard let release = unannouncedMainUpdate,
+              !isUpdating, Date() >= settlingUntil, isGoodMomentToInterrupt
+        else { return false }
         let shown = presentBubbleNotice(
             message: "A new Butterfly (v\(release.version)) is ready.",
             actionTitle: "Update Now"
         ) { [weak self] in self?.startSelfUpdate(release: release) }
-        if shown { updateReminderShownForVersion = release.version }
+        if shown { announcedUpdateSeries = UpdateChecker.series(of: release.version) }
+        return shown
+    }
+
+    /// For cards the user didn't ask for: not paused, not in quiet hours,
+    /// someone at the keyboard, and not in a meeting.
+    private var isGoodMomentToInterrupt: Bool {
+        !config.paused && !config.isQuietHour() && !activityTracker.isIdle
+            && (!config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()))
     }
 
     /// Re-checks while running — the launch-only check meant a Mac left on
@@ -880,12 +910,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateCheckTimer = timer
     }
 
-    /// Timers don't advance during sleep, so check again on waking, once the
-    /// network has had a moment to come back.
-    @objc private func checkForUpdatesAfterWake() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-            self?.checkForUpdates(showResult: false)
+    @objc private func macWentToSleep() { wakeGreeting.sleep() }
+
+    /// Timers don't advance during sleep, so check again on waking. Waits for
+    /// the user to settle in; an update card, if due, takes the place of the
+    /// greeting so there is never more than one.
+    @objc private func macWokeUp() {
+        guard let away = wakeGreeting.wake() else { return }
+        settlingUntil = Date().addingTimeInterval(WakeGreeting.settleDelay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + WakeGreeting.settleDelay) { [weak self] in
+            guard let self, self.wakeGreeting.asleepSince == nil else { return }
+            self.settlingUntil = .distantPast
+            self.checkForUpdates(showResult: false) { [weak self] updateShown in
+                guard let self, !updateShown, self.isGoodMomentToInterrupt,
+                      self.wakeGreeting.shouldGreet(after: away) else { return }
+                if self.showWelcomeBack() { self.wakeGreeting.markGreeted() }
+            }
         }
+    }
+
+    @discardableResult
+    private func showWelcomeBack() -> Bool {
+        presentBubbleNotice(message: WakeGreeting.messages.randomElement()!)
     }
 
     @objc private func togglePauseTapped() {

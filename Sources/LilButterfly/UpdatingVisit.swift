@@ -74,6 +74,7 @@ enum UpdatingVisit {
             let wait = max(0, minimumUpdatingTime - Date().timeIntervalSince(startedAt))
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
                 bubble.showUpdateComplete(handle.completionLine)
+                Haptics.tap()
                 butterfly.setFlutterRate(1.0)
                 DispatchQueue.main.asyncAfter(deadline: .now() + completionHold) {
                     leave()

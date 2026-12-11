@@ -78,7 +78,7 @@ struct CheckInContent {
     var possibleTexts: [String] {
         switch style {
         case .energySlider: return choices.flatMap { choice in choice.replies.map { Self.energyText(for: choice, reply: $0) } }
-        case .breatheWithMe: return Self.breathingClosingLines
+        case .breatheWithMe: return Self.breathingClosingLines + [Self.breatheInLine, Self.breatheOutLine]
         case .eyeRestReset: return Self.eyeRestClosingLines + Self.eyeRestCountdownPhrases.map { "\($0) \(Self.eyeRestSeconds)" }
         case .blinkBreak: return Self.blinkBreakClosingLines + ["Blink slowly with me…"]
         case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord: return choices.flatMap(\.replies)
@@ -172,6 +172,8 @@ struct CheckInContent {
         CheckInContent(style: .breatheWithMe, question: ["Let's take a slow breath together 🦋", "One slow breath, together?"].randomElement()!, choices: [])
     }
 
+    static let breatheInLine = "Breathe in… rest a finger on the trackpad"
+    static let breatheOutLine = "breathe out…"
     static let breathingClosingLines = ["Nice, well done.", "That's a good reset. 🦋", "Feel that? Carry it with you."]
     static func randomBreathingClosingLine() -> String { breathingClosingLines.randomElement()! }
 

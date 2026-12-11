@@ -14,6 +14,11 @@ Create a local app bundle:
 APP_VERSION=1.0.0 ./scripts/make_app_bundle.sh
 ```
 
+## Choose the version number
+
+- **Small fix** (`1.1.1` → `1.1.2`): users see only the menu bar dot and the Update menu item.
+- **Main update** (`1.1.x` → `1.2.0`): users also get one butterfly card with **Update Now**.
+
 ## Publish
 
 Commit the finished changes, then create and push a semantic version tag:
