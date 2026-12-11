@@ -64,6 +64,14 @@ struct CheckInContent {
 
     static let eyeRestSeconds = 20
 
+    /// How long a reply or closing line stays up before the card leaves:
+    /// a moment to notice the change, then time per word. Emoji and dashes
+    /// don't count as words.
+    static func readingHold(for text: String) -> TimeInterval {
+        let words = text.split(separator: " ").filter { $0.contains(where: \.isLetter) }.count
+        return min(max(1.2 + 0.28 * Double(words), 2.0), 5.0)
+    }
+
     static func energyText(for choice: CheckInChoice, reply: String) -> String { "\(choice.label)  \(reply)" }
 
     /// Every string that can replace the question on this card.

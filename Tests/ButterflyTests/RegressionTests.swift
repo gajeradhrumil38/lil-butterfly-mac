@@ -222,4 +222,14 @@ final class RegressionTests: XCTestCase {
         XCTAssertFalse(UpdateChecker.isNewer("1.0.39", than: "1.0.40"))
         XCTAssertTrue(UpdateChecker.isNewer("1.1", than: "1.0.40"))
     }
+
+    func testReplyStaysAsLongAsItTakesToRead() {
+        let short = CheckInContent.readingHold(for: "Steady is underrated.")
+        let long = CheckInContent.readingHold(for: "That sounds like a lot right now — it's okay to feel stretched thin.")
+        XCTAssertLessThan(short, 2.5)
+        XCTAssertGreaterThan(long, 4)
+        XCTAssertEqual(CheckInContent.readingHold(for: "Nice"), 2.0)
+        XCTAssertEqual(CheckInContent.readingHold(for: String(repeating: "word ", count: 60)), 5.0)
+        XCTAssertEqual(CheckInContent.readingHold(for: "⚡  Fully charged"), CheckInContent.readingHold(for: "Fully charged"))
+    }
 }

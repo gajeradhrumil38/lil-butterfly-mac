@@ -3,13 +3,11 @@ import AppKit
 /// The controls (or zero-tap animation) for one check-in card, shared by
 /// ScreenOverlay and DockedOverlay so their behavior can't drift apart.
 enum CheckInControls {
-    /// How long a reply stays up after a pick, so it can actually be read.
-    static let replyHold: TimeInterval = 2.5
-
     /// - Parameters:
-    ///   - engaged: the user has started answering — the caller must stop
-    ///     its resting timeout from pulling the card away mid-answer.
-    ///   - leave: ends the visit; called once the reply has been readable.
+    ///   - engaged: the user has started answering, or the animation has
+    ///     finished — the caller must stop its resting timeout, since `leave`
+    ///     now decides when the card goes.
+    ///   - leave: ends the visit; called once the last line has been readable.
     /// - Returns: the interactive windows the caller owns (empty for the
     ///   zero-tap styles).
     static func present(
@@ -21,32 +19,48 @@ enum CheckInControls {
         engaged: @escaping () -> Void,
         leave: @escaping () -> Void
     ) -> [NSPanel] {
+        func leaveAfterReading(_ text: String) {
+            engaged()
+            DispatchQueue.main.asyncAfter(deadline: .now() + CheckInContent.readingHold(for: text)) { leave() }
+        }
+        func finish(with line: String) {
+            bubble.setLiveText(line)
+            leaveAfterReading(line)
+        }
         // Only the first answer counts: it is what gets logged and replied to.
         var didAnswer = false
-        func answer(_ choice: String) -> Bool {
+        func answer(_ choice: String, reply: String) -> Bool {
             guard !didAnswer else { return false }
             didAnswer = true
-            engaged()
             record(checkIn.style.rawValue, choice)
-            DispatchQueue.main.asyncAfter(deadline: .now() + replyHold) { leave() }
+            leaveAfterReading(reply)
             return true
         }
 
         switch checkIn.style {
         case .energySlider:
+            var shown: String?
+            func show(_ stage: Int) -> String {
+                let choice = checkIn.choices[stage]
+                let text = CheckInContent.energyText(for: choice, reply: choice.replies.randomElement() ?? choice.replies[0])
+                bubble.setLiveText(text)
+                shown = text
+                return text
+            }
             let slider = EnergySliderWindow(frame: frame(0)) { stage in
                 engaged()
-                let choice = checkIn.choices[stage]
-                bubble.setLiveText(CheckInContent.energyText(for: choice, reply: choice.replies.randomElement() ?? choice.replies[0]))
+                _ = show(stage)
             } onCommit: { fraction in
-                _ = answer("\(Int((fraction * 100).rounded()))")
+                // A click on the thumb without moving it still gets a reply.
+                let reply = shown ?? show(CheckInContent.energyStageIndex(for: fraction))
+                _ = answer("\(Int((fraction * 100).rounded()))", reply: reply)
             }
             return [slider]
         case .breatheWithMe:
             butterfly.setFlutterRate(0.35)
             bubble.startBreathing {
                 butterfly.setFlutterRate(1.0)
-                bubble.setLiveText(CheckInContent.randomBreathingClosingLine())
+                finish(with: CheckInContent.randomBreathingClosingLine())
             }
             return []
         case .eyeRestReset:
@@ -54,19 +68,20 @@ enum CheckInControls {
             bubble.startCountdownRing(seconds: CheckInContent.eyeRestSeconds) { remaining in
                 bubble.setLiveText("\(countdownPhrase) \(remaining)")
             } completion: {
-                bubble.setLiveText(CheckInContent.randomEyeRestClosingLine())
+                finish(with: CheckInContent.randomEyeRestClosingLine())
             }
             return []
         case .blinkBreak:
             bubble.startBlinkBreak {
-                bubble.setLiveText(CheckInContent.randomBlinkBreakClosingLine())
+                finish(with: CheckInContent.randomBlinkBreakClosingLine())
             }
             return []
         case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord:
             return checkIn.choices.enumerated().map { index, choice in
                 ChoiceButtonWindow(frame: frame(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
-                    guard answer(choice.label) else { return }
-                    bubble.revealReply(choice.replies.randomElement() ?? choice.replies[0])
+                    let reply = choice.replies.randomElement() ?? choice.replies[0]
+                    guard answer(choice.label, reply: reply) else { return }
+                    bubble.revealReply(reply)
                 }
             }
         }
