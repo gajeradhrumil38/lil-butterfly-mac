@@ -99,7 +99,7 @@ final class BubbleCloseWindow: NSPanel {
     }
 
     @objc private func closeTapped() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        Haptics.tap()
         animateClickFeedback()
         onClick()
         // No `orderOut(nil)` here — onClick() triggers the overlay's
@@ -166,7 +166,10 @@ private final class CloseMarkButton: NSButton {
     // sometimes. .mouseMoved on the tracking area fires regardless of the
     // window's acceptsMouseMovedEvents setting, so this needs no other
     // change to get continuous reassertion while actually hovering.
-    override func mouseEntered(with event: NSEvent) { NSCursor.pointingHand.set() }
+    override func mouseEntered(with event: NSEvent) {
+        Haptics.hover()
+        NSCursor.pointingHand.set()
+    }
     override func mouseMoved(with event: NSEvent) { NSCursor.pointingHand.set() }
     override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
 }

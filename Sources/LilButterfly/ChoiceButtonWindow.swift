@@ -210,6 +210,7 @@ final class ChoiceButtonWindow: NSPanel {
     }
 
     private func hoverChanged(_ isInside: Bool) {
+        if isInside, !isTapped { Haptics.hover() }
         if feedback == .press, let button, !isTapped {
             let base = style.backgroundColor
             let color = isInside ? (base.blended(withFraction: 0.18, of: .white) ?? base) : base
@@ -230,7 +231,7 @@ final class ChoiceButtonWindow: NSPanel {
     }
 
     @objc private func tapped() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        Haptics.tap()
         animateFeedback()
         onClick()
         if dismissesOnClick {

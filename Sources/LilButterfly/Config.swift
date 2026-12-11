@@ -1,5 +1,13 @@
 import Foundation
 
+/// Quiet hours set for today only. Replaces the every-day hours until
+/// `expires`, when the window it describes has ended.
+struct QuietOverride: Codable, Equatable {
+    var start: Int
+    var end: Int
+    var expires: Date
+}
+
 struct Config: Codable {
     var minMinutes: Int
     var maxMinutes: Int
@@ -42,6 +50,7 @@ struct Config: Codable {
     /// happened — enforces a floor of about a week between them so the
     /// surprise stays a surprise instead of becoming a regular occurrence.
     var lastCompanionVisitDate: Date?
+    var quietOverride: QuietOverride?
 
     static var `default`: Config {
         Config(
@@ -238,13 +247,40 @@ struct Config: Codable {
     /// softly.
     func isQuietHour(at date: Date = Date()) -> Bool {
         guard quietHoursEnabled else { return false }
+        let override = activeQuietOverride(at: date)
         let hour = Calendar.current.component(.hour, from: date)
-        if quietHoursStart == quietHoursEnd { return false }
-        if quietHoursStart < quietHoursEnd {
-            return hour >= quietHoursStart && hour < quietHoursEnd
-        } else {
-            return hour >= quietHoursStart || hour < quietHoursEnd
+        return Self.window(from: override?.start ?? quietHoursStart, to: override?.end ?? quietHoursEnd, contains: hour)
+    }
+
+    func activeQuietOverride(at date: Date = Date()) -> QuietOverride? {
+        guard let quietOverride, date < quietOverride.expires else { return nil }
+        return quietOverride
+    }
+
+    /// Picking hours also switches quiet hours on.
+    mutating func setQuietHours(start: Int, end: Int, todayOnly: Bool, now: Date = Date()) {
+        quietHoursEnabled = true
+        guard todayOnly else {
+            quietHoursStart = start
+            quietHoursEnd = end
+            quietOverride = nil
+            return
         }
+        let calendar = Calendar.current
+        func next(_ hour: Int, after date: Date) -> Date {
+            calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: 0), matchingPolicy: .nextTime)
+                ?? date.addingTimeInterval(24 * 60 * 60)
+        }
+        // The window we're inside, or else the next one to start.
+        let inside = Self.window(from: start, to: end, contains: calendar.component(.hour, from: now))
+        let expires = next(end, after: inside ? now : next(start, after: now))
+        quietOverride = QuietOverride(start: start, end: end, expires: expires)
+    }
+
+    private static func window(from start: Int, to end: Int, contains hour: Int) -> Bool {
+        if start == end { return false }
+        if start < end { return hour >= start && hour < end }
+        return hour >= start || hour < end
     }
 
     /// At least a week must have passed since the last one — a floor, not
@@ -329,7 +365,7 @@ extension Config {
         case suppressDuringMeetings, meetingReminderEnabled, meetingReminderMinutes
         case hasStarted, dockPositionFraction, butterflySizeIndex, restingSeconds
         case morningMessages, middayMessages, afternoonMessages, eveningMessages
-        case lateNightMessages, sleepMessages, lastCompanionVisitDate
+        case lateNightMessages, sleepMessages, lastCompanionVisitDate, quietOverride
     }
 
     init(from decoder: Decoder) throws {
@@ -360,7 +396,8 @@ extension Config {
             dockPositionFraction: try c.decodeIfPresent(Double.self, forKey: .dockPositionFraction),
             butterflySizeIndex: try c.decodeIfPresent(Int.self, forKey: .butterflySizeIndex) ?? ButterflySize.defaultIndex,
             restingSeconds: try c.decodeIfPresent(Double.self, forKey: .restingSeconds) ?? 5.0,
-            lastCompanionVisitDate: try c.decodeIfPresent(Date.self, forKey: .lastCompanionVisitDate)
+            lastCompanionVisitDate: try c.decodeIfPresent(Date.self, forKey: .lastCompanionVisitDate),
+            quietOverride: try c.decodeIfPresent(QuietOverride.self, forKey: .quietOverride)
         )
         clampToValidRanges()
     }
@@ -372,6 +409,8 @@ extension Config {
         maxMinutes = min(max(maxMinutes, minMinutes), 24 * 60)
         customIntervalSeconds = customIntervalSeconds.map { max($0, 10) }
         restingSeconds = min(max(restingSeconds, 2), 60)
+        quietHoursStart = min(max(quietHoursStart, 0), 23)
+        quietHoursEnd = min(max(quietHoursEnd, 0), 23)
     }
 }
 

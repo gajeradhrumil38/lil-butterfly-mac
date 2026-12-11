@@ -50,7 +50,7 @@ final class EnergySliderWindow: NSPanel {
             let stage = CheckInContent.energyStageIndex(for: fraction)
             if stage != lastStage {
                 lastStage = stage
-                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                Haptics.step()
                 onStageChange(stage)
             }
         }
@@ -213,7 +213,10 @@ private final class EnergyTrackView: NSView {
     // on every mouseMoved too — a single .set() on entry can get silently
     // reset by unrelated Core Animation activity nearby (a documented
     // AppKit quirk), which read as the hand cursor working only sometimes.
-    override func mouseEntered(with event: NSEvent) { NSCursor.pointingHand.set() }
+    override func mouseEntered(with event: NSEvent) {
+        Haptics.hover()
+        NSCursor.pointingHand.set()
+    }
     override func mouseMoved(with event: NSEvent) { NSCursor.pointingHand.set() }
     override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
 }

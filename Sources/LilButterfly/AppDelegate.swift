@@ -453,11 +453,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addToggle(
             to: menu,
             title: "Quiet Hours",
-            detail: "\(config.quietHoursStart):00–\(config.quietHoursEnd):00",
+            detail: quietHoursSummary,
             symbol: "moon.stars",
             isOn: config.quietHoursEnabled,
             action: #selector(quietHoursSwitchChanged(_:))
         )
+        let hoursMenu = NSMenu(title: "Quiet Hours")
+        let hoursItem = NSMenuItem()
+        hoursItem.view = QuietHoursView(config: config) { [weak self] edited in
+            guard let self else { return }
+            self.config.quietHoursEnabled = edited.quietHoursEnabled
+            self.config.quietHoursStart = edited.quietHoursStart
+            self.config.quietHoursEnd = edited.quietHoursEnd
+            self.config.quietOverride = edited.quietOverride
+            ConfigStore.save(self.config)
+        }
+        hoursMenu.addItem(hoursItem)
+        let hoursParent = NSMenuItem(title: "Quiet Hours Times", action: nil, keyEquivalent: "")
+        hoursParent.image = symbolImage("slider.horizontal.3")
+        hoursParent.submenu = hoursMenu
+        menu.addItem(hoursParent)
         addToggle(
             to: menu,
             title: "Hide During Meetings",
@@ -555,6 +570,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let minimum = IntervalSliderView.formatted(Double(config.minMinutes) * 60)
         let maximum = IntervalSliderView.formatted(Double(config.maxMinutes) * 60)
         return "\(minimum)–\(maximum)"
+    }
+
+    private var quietHoursSummary: String {
+        if let today = config.activeQuietOverride() {
+            return "Today · \(QuietHoursView.formatted(from: today.start, to: today.end))"
+        }
+        return QuietHoursView.formatted(from: config.quietHoursStart, to: config.quietHoursEnd)
     }
 
     private var butterflySummary: String {

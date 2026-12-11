@@ -255,4 +255,39 @@ final class RegressionTests: XCTestCase {
         XCTAssertFalse(greeting.shouldGreet(after: 3600, at: start + 2 * 3600))
         XCTAssertTrue(greeting.shouldGreet(after: 3600, at: start + 5 * 3600))
     }
+
+    private func clock(day: Int, hour: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: day, hour: hour, minute: 30))!
+    }
+
+    func testHoursForTodayReplaceEveryDayHoursUntilTheyEnd() {
+        var config = Config.default // every day 10 PM – 10 AM
+        config.quietHoursEnabled = false
+        config.setQuietHours(start: 0, end: 8, todayOnly: true, now: clock(day: 10, hour: 15))
+
+        XCTAssertTrue(config.quietHoursEnabled)
+        XCTAssertFalse(config.isQuietHour(at: clock(day: 10, hour: 23)), "tonight starts later than usual")
+        XCTAssertTrue(config.isQuietHour(at: clock(day: 11, hour: 2)))
+        XCTAssertTrue(config.isQuietHour(at: clock(day: 11, hour: 9)), "after it ends, every-day hours are back")
+        XCTAssertTrue(config.isQuietHour(at: clock(day: 11, hour: 23)))
+        XCTAssertNil(config.activeQuietOverride(at: clock(day: 11, hour: 9)))
+    }
+
+    func testEveryDayHoursPersistAndClearTodaysHours() throws {
+        var config = Config.default
+        config.setQuietHours(start: 13, end: 15, todayOnly: true)
+        let file = try tempDir().appendingPathComponent("config.json")
+        ConfigStore.save(config, to: file)
+        XCTAssertEqual(ConfigStore.load(from: file).quietOverride?.start, 13)
+
+        config.setQuietHours(start: 23, end: 7, todayOnly: false)
+        XCTAssertNil(config.quietOverride)
+        XCTAssertEqual(config.quietHoursStart, 23)
+    }
+
+    func testHoursReadAsAmAndPm() {
+        XCTAssertEqual(QuietHoursView.formatted(hour: 0), "12 AM")
+        XCTAssertEqual(QuietHoursView.formatted(hour: 12), "12 PM")
+        XCTAssertEqual(QuietHoursView.formatted(from: 22, to: 7), "10 PM – 7 AM")
+    }
 }
