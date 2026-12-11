@@ -267,7 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        let headerItem = NSMenuItem(title: "Butterfly", action: nil, keyEquivalent: "")
+        let version = isDevBuild ? "dev build" : "v\(installedVersion)"
+        let headerItem = NSMenuItem(title: "Butterfly · \(version)", action: nil, keyEquivalent: "")
         headerItem.image = regularStatusIcon
         menu.addItem(headerItem)
         menu.addItem(.separator())
