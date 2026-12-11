@@ -23,7 +23,7 @@ distracting.** Concretely:
 - Never appears in the Dock, Cmd-Tab, or Mission Control app switcher
   (`NSApp.setActivationPolicy(.accessory)`).
 - Stays near screen edges, never the center.
-- Respects quiet hours (default 11pm–7am, configurable from the menu).
+- Respects quiet hours when switched on (off by default; 10pm–10am, set from the menu).
 - Any new feature has to be justified against this rule before it gets
   added.
 

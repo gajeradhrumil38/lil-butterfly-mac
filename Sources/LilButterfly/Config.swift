@@ -56,7 +56,7 @@ struct Config: Codable {
         Config(
             minMinutes: 45,
             maxMinutes: 90,
-            quietHoursEnabled: true,
+            quietHoursEnabled: false,
             quietHoursStart: 22,
             quietHoursEnd: 10,
             paused: false,
