@@ -290,4 +290,24 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(QuietHoursView.formatted(hour: 12), "12 PM")
         XCTAssertEqual(QuietHoursView.formatted(from: 22, to: 7), "10 PM – 7 AM")
     }
+
+    /// Asks the window server which window a click at `point` would reach.
+    private func receivesClick(_ window: NSWindow, at point: NSPoint) -> Bool {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        return NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == window.windowNumber
+    }
+
+    func testSeeThroughPartsOfButtonsDoNotPassClicksBehind() {
+        let close = BubbleCloseWindow(frame: NSRect(x: 300, y: 300, width: 52, height: 52)) {}
+        defer { close.orderOut(nil) }
+        XCTAssertTrue(receivesClick(close, at: NSPoint(x: 304, y: 304)), "padding around the close mark")
+
+        let chip = ChoiceButtonWindow(frame: NSRect(x: 500, y: 300, width: 50, height: 32), title: "😄", style: .plainChip, dismissesOnClick: false) {}
+        defer { chip.orderOut(nil) }
+        XCTAssertTrue(receivesClick(chip, at: NSPoint(x: 503, y: 303)), "beside the emoji")
+
+        let shield = CardShieldWindow(frame: NSRect(x: 700, y: 300, width: 200, height: 80))
+        defer { shield.orderOut(nil) }
+        XCTAssertTrue(receivesClick(shield, at: NSPoint(x: 705, y: 305)), "an empty part of the card")
+    }
 }

@@ -54,6 +54,7 @@ final class ScreenOverlay {
     /// can't create windows after the overlay has been torn down.
     private var visitID = 0
     private var closeWindow: BubbleCloseWindow?
+    private var shieldWindow: CardShieldWindow?
     // NSPanel rather than ChoiceButtonWindow: the energy slider's single
     // continuous drag surface is an EnergySliderWindow, not a row of
     // ChoiceButtonWindows, and this array holds whichever kind a given
@@ -73,6 +74,8 @@ final class ScreenOverlay {
         isBusy = false
         closeWindow?.orderOut(nil)
         closeWindow = nil
+        shieldWindow?.orderOut(nil)
+        shieldWindow = nil
         choiceWindows.forEach { $0.orderOut(nil) }
         choiceWindows.removeAll()
         window.contentView?.subviews.forEach {
@@ -192,6 +195,8 @@ final class ScreenOverlay {
             choiceWindows.forEach { $0.fadeOutAndOrderOut(duration: BubbleView.fadeOutDuration) }
             bubble.fadeOut {
                 self.closeWindow = nil
+                self.shieldWindow?.orderOut(nil)
+                self.shieldWindow = nil
                 self.choiceWindows.removeAll()
                 bubble.removeFromSuperview()
                 butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.2, easeIn: true) {
@@ -233,6 +238,10 @@ final class ScreenOverlay {
             // bottom area — the same "one small window draws and handles
             // its own click" approach the close mark already uses, just
             // with a proper labeled control instead of an icon.
+            // Created before the buttons so they stack above it.
+            if checkIn != nil || onTapped != nil {
+                self.shieldWindow = CardShieldWindow(frame: bubbleLocalRectOnScreen(bubble.bounds))
+            }
             if let checkIn {
                 self.choiceWindows = CheckInControls.present(
                     checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,

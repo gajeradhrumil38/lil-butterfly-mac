@@ -28,6 +28,9 @@ final class BubbleCloseWindow: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         level = .screenSaver
+        // Explicit, so the whole frame is clickable and not just the drawn
+        // pixels; otherwise a near miss lands in the app behind.
+        ignoresMouseEvents = false
         collectionBehavior = [
             .canJoinAllSpaces,
             .stationary,

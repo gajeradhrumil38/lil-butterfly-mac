@@ -13,6 +13,7 @@ final class DockedOverlay {
     private var isBusy = false
     private(set) var butterfly: ButterflyView?
     private var closeWindow: BubbleCloseWindow?
+    private var shieldWindow: CardShieldWindow?
     // NSPanel rather than ChoiceButtonWindow: the energy slider's single
     // continuous drag surface is an EnergySliderWindow, not a row of
     // ChoiceButtonWindows, and this array holds whichever kind a given
@@ -281,6 +282,8 @@ final class DockedOverlay {
         isBusy = false
         closeWindow?.orderOut(nil)
         closeWindow = nil
+        shieldWindow?.orderOut(nil)
+        shieldWindow = nil
         choiceWindows.forEach { $0.orderOut(nil) }
         choiceWindows.removeAll()
         window.contentView?.subviews.forEach { $0.removeFromSuperview() }
@@ -361,6 +364,10 @@ final class DockedOverlay {
             butterfly.alphaValue = 1
             butterfly.startHover()
             bubble.fadeIn()
+            // Created before the buttons so they stack above it.
+            if checkIn != nil || onTapped != nil {
+                self.shieldWindow = CardShieldWindow(frame: bubbleLocalRectOnScreen(bubble.bounds))
+            }
             if let checkIn {
                 self.choiceWindows = CheckInControls.present(
                     checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
@@ -388,6 +395,8 @@ final class DockedOverlay {
                 self.choiceWindows.forEach { $0.fadeOutAndOrderOut(duration: BubbleView.fadeOutDuration) }
                 bubble.fadeOut {
                     self.closeWindow = nil
+                    self.shieldWindow?.orderOut(nil)
+                    self.shieldWindow = nil
                     self.choiceWindows.removeAll()
                     guard self.visitID == currentVisitID else { return }
                     bubble.removeFromSuperview()
@@ -408,6 +417,10 @@ final class DockedOverlay {
                 butterfly.alphaValue = 1
                 butterfly.startHover()
                 bubble.fadeIn()
+                // Created before the buttons so they stack above it.
+                if checkIn != nil || onTapped != nil {
+                    self.shieldWindow = CardShieldWindow(frame: bubbleLocalRectOnScreen(bubble.bounds))
+                }
                 if let checkIn {
                     self.choiceWindows = CheckInControls.present(
                         checkIn, bubble: bubble, butterfly: butterfly, frame: choiceFrameOnScreen,
@@ -435,6 +448,8 @@ final class DockedOverlay {
                     self.choiceWindows.forEach { $0.fadeOutAndOrderOut(duration: BubbleView.fadeOutDuration) }
                     bubble.fadeOut {
                         self.closeWindow = nil
+                        self.shieldWindow?.orderOut(nil)
+                        self.shieldWindow = nil
                         self.choiceWindows.removeAll()
                         guard self.visitID == currentVisitID else { return }
                         bubble.removeFromSuperview()
