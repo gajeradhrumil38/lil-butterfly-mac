@@ -15,11 +15,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var remindedMeetingID: String?
     private var latestRelease: GitHubRelease?
     private var isUpdating = false
-    /// Which release version the update reminder has already been folded
-    /// into a visit for — so it surfaces once per newly-detected version,
-    /// on the next message that would have happened anyway, rather than
-    /// nagging on every single visit.
-    private var updateReminderShownForVersion: String?
+    /// The release already announced with a card, so each version gets one
+    /// message, even across restarts. The menu bar dot stays until updated.
+    private var updateReminderShownForVersion: String? {
+        get { UserDefaults.standard.string(forKey: "announcedUpdateVersion") }
+        set { UserDefaults.standard.set(newValue, forKey: "announcedUpdateVersion") }
+    }
     private var updateCheckTimer: Timer?
     private lazy var updateChecker = UpdateChecker(currentVersion: installedVersion)
     private lazy var selfUpdater = SelfUpdater()
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu(menu); scheduleNext(); updateMeetingReminderTimer()
         checkForUpdates(showResult: false)
         startPeriodicUpdateChecks()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(checkForUpdatesAfterWake), name: NSWorkspace.didWakeNotification, object: nil)
         announceUpdateIfJustInstalled()
         // A dedicated centered moment — a ring of butterflies bringing the
         // message, not an ordinary edge-in roaming visit — rather than
@@ -794,10 +796,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if !showResult { self.nudgeAboutUpdateIfNeeded() }
                     if showResult {
                         if let release {
-                            self.presentBubbleNotice(
+                            let shown = self.presentBubbleNotice(
                                 message: "A new Butterfly (v\(release.version)) is ready.",
                                 actionTitle: "Update Now"
                             ) { [weak self] in self?.startSelfUpdate(release: release) }
+                            if shown { self.updateReminderShownForVersion = release.version }
                         } else {
                             self.showUpdateMessage("Butterfly is up to date.")
                         }
@@ -848,7 +851,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// told people to update was dead too, and they had no way to learn
     /// the fix existed. This delivers it independently of the visit
     /// scheduler, right when a check finds a newer version: once per
-    /// version per launch, and only when a gentle moment (not paused, not
+    /// version, and only when a gentle moment (not paused, not
     /// quiet hours, not in a meeting, someone actually at the keyboard).
     /// If it can't show now, the next periodic re-check simply tries again.
     private func nudgeAboutUpdateIfNeeded() {
@@ -869,11 +872,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// for weeks never learned a new version existed.
     private func startPeriodicUpdateChecks() {
         updateCheckTimer?.invalidate()
-        let timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+        // Hourly stays well inside GitHub's limit for anonymous requests.
+        let timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
             self?.checkForUpdates(showResult: false)
         }
         RunLoop.main.add(timer, forMode: .common)
         updateCheckTimer = timer
+    }
+
+    /// Timers don't advance during sleep, so check again on waking, once the
+    /// network has had a moment to come back.
+    @objc private func checkForUpdatesAfterWake() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.checkForUpdates(showResult: false)
+        }
     }
 
     @objc private func togglePauseTapped() {
