@@ -396,7 +396,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         birthdayItem.submenu = birthdayMenu
         testMenu.addItem(birthdayItem)
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
-        addItem(to: testMenu, title: "Smile Preview", action: #selector(testSmileTapped), symbol: "face.smiling")
         addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
         let checkInTestMenu = NSMenu(title: "Interactive Check-In")
@@ -694,7 +693,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let kind = (sender.representedObject as? String).flatMap(BirthdayReminder.Kind.init(rawValue:))
         _ = fireVisit(manualOverride: true, forceBirthday: kind ?? .countdown)
     }
-    @objc private func testSmileTapped() { showSmile() }
     @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {
@@ -1072,12 +1070,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             && (!config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()))
     }
 
-    /// A butterfly with a smile and nothing else, gone in a few seconds. Not
-    /// kept for Show Last Again, so it never replaces a real message there.
+    /// A quick "Hi 🦋", gone in a few seconds. Not kept for Show Last Again,
+    /// so it never replaces a real message there.
     @discardableResult
     private func showSmile() -> Bool {
         var visit = LastVisit(
-            message: "😊",
+            message: "Hi 🦋",
             restingSeconds: 3,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
         )
