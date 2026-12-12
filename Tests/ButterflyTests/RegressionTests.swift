@@ -362,4 +362,41 @@ final class RegressionTests: XCTestCase {
         reminder.markShown("1.5", now: start + 2 * day)
         XCTAssertEqual(reminder.shows, 1)
     }
+
+    private func utcDay(_ y: Int, _ m: Int, _ d: Int) -> (Date, Calendar) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return (calendar.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!, calendar)
+    }
+
+    func testBirthdayCountdownCountsMonthsAndDays() {
+        let (now, calendar) = utcDay(2026, 12, 11)
+        let left = BirthdayReminder.countdown(from: now, calendar: calendar)
+        XCTAssertEqual(left.months, 8)
+        XCTAssertEqual(left.days, 23)
+        XCTAssertEqual(BirthdayReminder.message(now: now, calendar: calendar, variant: 0), "Hey! 8 months, 23 days until your birthday 🎂")
+        let (day, _) = utcDay(2027, 9, 3)
+        XCTAssertTrue(BirthdayReminder.message(now: day, calendar: calendar).hasPrefix("Happy birthday"))
+        let (after, _) = utcDay(2027, 9, 4)
+        XCTAssertGreaterThan(BirthdayReminder.daysUntil(from: after, calendar: calendar), 360)
+    }
+
+    func testBirthdayReminderIsOccasionalAndCertainOnTheDay() {
+        let (now, calendar) = utcDay(2026, 12, 11)
+        let longAgo = now.addingTimeInterval(-15 * 86400)
+        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: nil, roll: 0.1, calendar: calendar))
+        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: nil, roll: 0.9, calendar: calendar))
+        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-3 * 86400), roll: 0.1, calendar: calendar))
+        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: longAgo, roll: 0.1, calendar: calendar))
+        let (day, _) = utcDay(2027, 9, 3)
+        XCTAssertTrue(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-86400), roll: 0.99, calendar: calendar))
+        XCTAssertFalse(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-3600), roll: 0.0, calendar: calendar))
+    }
+
+    func testCelebrationCardBuildsAndStartsItsConfetti() {
+        let card = BubbleView(message: "Hey! 8 months until your birthday 🎂", illustration: .kind(.cake), celebrates: true)
+        card.fadeIn()
+        let hasConfetti = card.layer?.sublayers?.contains { $0 is CAEmitterLayer } ?? false
+        XCTAssertEqual(hasConfetti, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
 }

@@ -22,6 +22,7 @@ struct LastVisit {
     var restingSeconds: Double
     var displayWidth: CGFloat
     var withCompanion = false
+    var celebrates = false
     var screenIndex: Int?
     var roaming: RoamingMotion?
     var docked: DockedMotion?

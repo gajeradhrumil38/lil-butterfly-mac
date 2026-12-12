@@ -99,7 +99,8 @@ final class ScreenOverlay {
         checkIn: CheckInContent? = nil,
         withCompanion: Bool = false,
         motion: RoamingMotion? = nil,
-        recordsAnswer: Bool = true
+        recordsAnswer: Bool = true,
+        celebrates: Bool = false
     ) -> RoamingMotion? {
         guard !isBusy, let host = window.contentView else { return nil }
         isBusy = true
@@ -140,7 +141,7 @@ final class ScreenOverlay {
         } else {
             choiceLabels = []
         }
-        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, alternateTexts: checkIn?.possibleTexts ?? [])
+        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, illustration: celebrates ? .kind(.cake) : .automatic, alternateTexts: checkIn?.possibleTexts ?? [], celebrates: celebrates)
         host.addSubview(bubble)
 
         func bubbleLocalRectOnScreen(_ local: CGRect) -> CGRect {

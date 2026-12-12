@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var scheduleTimer: Timer?
     private var nextFireDate: Date?
     private var lastVisit: LastVisit?
+    private var birthdayLastShown: Date? {
+        get { UserDefaults.standard.object(forKey: "birthdayLastShown") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "birthdayLastShown") }
+    }
     private let meetingCalendar = MeetingCalendar()
     private let activityTracker = ActivityTracker()
     private var meetingReminderTimer: Timer?
@@ -143,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let welcomeMessage = "Hi there — just a gentle reminder to pause sometimes. I know you're hardworking and dedicated, but you deserve rest too. Made with a lot of care, just for you 🦋"
 
     @discardableResult
-    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, announcement: String? = nil) -> Bool {
+    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, forceBirthday: Bool = false, announcement: String? = nil) -> Bool {
         guard manualOverride || !config.paused else { return false }
         guard manualOverride || !config.suppressDuringMeetings ||
                 (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()) else { return false }
@@ -170,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // so a failed dispatch (no available overlay) doesn't burn it.
         var markActivityNudgeShown: (() -> Void)?
         var companionVisit = false
+        var celebrates = false
         if let announcement {
             message = announcement
             restingSeconds = max(config.restingSeconds, 14)
@@ -182,6 +187,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actionTitle = "Update Now"
             onTapped = { [weak self] in self?.startSelfUpdate(release: pendingUpdate) }
             restingSeconds = max(config.restingSeconds, 14)
+        } else if forceBirthday || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown, roll: .random(in: 0..<1))) {
+            // Now and then, not daily — see BirthdayReminder for how often.
+            message = BirthdayReminder.message(now: Date())
+            celebrates = true
+            restingSeconds = max(config.restingSeconds, 10)
+            if !forceBirthday { markActivityNudgeShown = { [weak self] in self?.birthdayLastShown = Date() } }
         } else if !gentleOnly && activityTracker.continuousActiveSeconds >= ActivityTracker.longSessionThreshold
                     && !activityTracker.hasShownLongSessionNudgeThisSession {
             // A real uninterrupted multi-hour stretch gets the stronger,
@@ -257,7 +268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             checkIn: checkIn?.settled(),
             restingSeconds: restingSeconds,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex),
-            withCompanion: companionVisit
+            withCompanion: companionVisit,
+            celebrates: celebrates
         )
         let dispatched = dispatch(&visit, actionTitle: actionTitle, onTapped: onTapped)
         // An update card is a one-off request, not a message to keep.
@@ -283,13 +295,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// on `visit` where and how it flew.
     private func dispatch(_ visit: inout LastVisit, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, replaying: Bool = false) -> Bool {
         if config.mode == "docked" || config.mode == "window" {
-            guard let motion = dockedOverlay?.visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, motion: visit.docked, recordsAnswer: !replaying) else { return false }
+            guard let motion = dockedOverlay?.visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, motion: visit.docked, recordsAnswer: !replaying, celebrates: visit.celebrates) else { return false }
             visit.docked = motion
             return true
         }
         let sameScreen = visit.screenIndex.flatMap { overlays.indices.contains($0) && overlays[$0].isAvailable ? $0 : nil }
         guard let index = sameScreen ?? overlays.indices.filter({ overlays[$0].isAvailable }).randomElement(),
-              let motion = overlays[index].visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, withCompanion: visit.withCompanion, motion: visit.roaming, recordsAnswer: !replaying)
+              let motion = overlays[index].visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, withCompanion: visit.withCompanion, motion: visit.roaming, recordsAnswer: !replaying, celebrates: visit.celebrates)
         else { return false }
         visit.screenIndex = index
         visit.roaming = motion
@@ -358,6 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let testMenu = NSMenu(title: "Test")
         testMenu.minimumWidth = 250
         addItem(to: testMenu, title: "Show Butterfly (with a Friend)", action: #selector(showCompanionVisitTapped), symbol: "sparkles")
+        addItem(to: testMenu, title: "Birthday Preview", action: #selector(testBirthdayTapped), symbol: "birthday.cake")
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
         addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
@@ -652,6 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let style = (sender.representedObject as? String).flatMap(CheckInStyle.init(rawValue:))
         _ = fireVisit(manualOverride: true, forcedCheckIn: style.map(CheckInContent.make) ?? CheckInContent.random())
     }
+    @objc private func testBirthdayTapped() { _ = fireVisit(manualOverride: true, forceBirthday: true) }
     @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {

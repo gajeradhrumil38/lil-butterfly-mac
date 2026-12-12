@@ -17,6 +17,8 @@ enum IllustrationKind {
     case water
     case moon
     case heart
+    /// A small birthday cake with a flickering candle.
+    case cake
 
     /// Picks an illustration for a plain message from its wording.
     /// Check-in cards decide for themselves (most already animate in
@@ -56,6 +58,7 @@ final class IllustrationView: NSView {
         case .water: buildWater()
         case .moon: buildMoon()
         case .heart: buildHeart()
+        case .cake: buildCake()
         }
     }
 
@@ -384,5 +387,48 @@ final class IllustrationView: NSView {
         beat.duration = 1.9
         beat.repeatCount = .infinity
         heart.add(beat, forKey: "beat")
+    }
+
+    // MARK: - Cake
+
+    private func buildCake() {
+        func tier(_ rect: CGRect, _ color: NSColor) -> CAShapeLayer {
+            let layer = CAShapeLayer()
+            layer.path = CGPath(roundedRect: rect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
+            layer.fillColor = color.cgColor
+            return layer
+        }
+        let cake = CALayer()
+        cake.frame = bounds
+        cake.addSublayer(tier(CGRect(x: 3, y: 3, width: 24, height: 10), NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.72, alpha: 1)))
+        cake.addSublayer(tier(CGRect(x: 7, y: 13, width: 16, height: 7), NSColor(calibratedRed: 1.0, green: 0.93, blue: 0.82, alpha: 1)))
+        // A cream stripe where the tiers meet.
+        cake.addSublayer(tier(CGRect(x: 3, y: 11, width: 24, height: 2.5), NSColor.white.withAlphaComponent(0.95)))
+        cake.addSublayer(tier(CGRect(x: 14, y: 20, width: 2, height: 5), NSColor(calibratedRed: 0.55, green: 0.8, blue: 1.0, alpha: 1)))
+        let flame = CAShapeLayer()
+        flame.bounds = CGRect(x: 0, y: 0, width: 4, height: 5.5)
+        flame.position = CGPoint(x: 15, y: 28)
+        flame.anchorPoint = CGPoint(x: 0.5, y: 0.1)
+        flame.path = CGPath(ellipseIn: flame.bounds, transform: nil)
+        flame.fillColor = NSColor(calibratedRed: 1.0, green: 0.7, blue: 0.2, alpha: 1).cgColor
+        cake.addSublayer(flame)
+        root.addSublayer(cake)
+
+        let flicker = CAKeyframeAnimation(keyPath: "transform.scale.y")
+        flicker.values = [1, 1.18, 0.92, 1.12, 1]
+        flicker.duration = 0.9
+        flicker.repeatCount = .infinity
+        flame.add(flicker, forKey: "flicker")
+        let sway = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        sway.values = [0, 0.18, -0.12, 0.1, 0]
+        sway.duration = 1.3
+        sway.repeatCount = .infinity
+        flame.add(sway, forKey: "sway")
+        let bounce = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        bounce.values = [0, 1.5, 0, 0]
+        bounce.keyTimes = [0, 0.15, 0.3, 1]
+        bounce.duration = 2.2
+        bounce.repeatCount = .infinity
+        cake.add(bounce, forKey: "bounce")
     }
 }

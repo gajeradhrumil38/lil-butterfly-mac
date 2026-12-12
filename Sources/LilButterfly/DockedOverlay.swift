@@ -298,7 +298,7 @@ final class DockedOverlay {
     /// Returns how the visit moved, or nil if it couldn't be shown. See
     /// ScreenOverlay.visit for `motion` and `recordsAnswer`.
     @discardableResult
-    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil, motion: DockedMotion? = nil, recordsAnswer: Bool = true) -> DockedMotion? {
+    func visit(message: String, pinnedAssetIndex: Int?, displayWidth: CGFloat, restingSeconds: Double, actionTitle: String? = nil, onTapped: (() -> Void)? = nil, checkIn: CheckInContent? = nil, motion: DockedMotion? = nil, recordsAnswer: Bool = true, celebrates: Bool = false) -> DockedMotion? {
         // Only swap the parked butterfly if a repeat needs a different design.
         let design = motion.flatMap { $0.assetIndex == self.butterfly?.assetIndex ? nil : $0.assetIndex } ?? pinnedAssetIndex
         guard !isBusy, let host = window.contentView,
@@ -316,7 +316,7 @@ final class DockedOverlay {
         } else {
             choiceLabels = []
         }
-        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, alternateTexts: checkIn?.possibleTexts ?? [])
+        let bubble = BubbleView(message: message, choiceLabels: choiceLabels, checkInStyle: checkIn?.style, illustration: celebrates ? .kind(.cake) : .automatic, alternateTexts: checkIn?.possibleTexts ?? [], celebrates: celebrates)
         host.addSubview(bubble)
 
         func bubbleLocalRectOnScreen(_ local: CGRect) -> CGRect {

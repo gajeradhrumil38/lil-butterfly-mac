@@ -72,7 +72,11 @@ final class BubbleView: NSView {
     private static let illustrationSize: CGFloat = 30
     private static let illustrationGap: CGFloat = 10
 
-    init(message: String, choiceLabels: [String] = [], checkInStyle: CheckInStyle? = nil, illustration: IllustrationChoice = .automatic, alternateTexts: [String] = []) {
+    /// Confetti and sparkles around the card, for a celebration.
+    private let celebrates: Bool
+
+    init(message: String, choiceLabels: [String] = [], checkInStyle: CheckInStyle? = nil, illustration: IllustrationChoice = .automatic, alternateTexts: [String] = [], celebrates: Bool = false) {
+        self.celebrates = celebrates
         super.init(frame: .zero)
         wantsLayer = true
         effectView.material = .hudWindow
@@ -546,6 +550,7 @@ final class BubbleView: NSView {
         }
         // The illustration lands just after the card, like it hopped on.
         illustrationView?.playEntrance(delay: 0.18)
+        if celebrates { startCelebration() }
         // Tied to fadeIn (the moment the card is actually visible) rather
         // than init, since the card is typically created well before it's
         // shown (e.g. during the fly-in animation) — timing this from init
@@ -553,6 +558,59 @@ final class BubbleView: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             self?.revealText()
         }
+    }
+
+    /// A burst of confetti from the card's edge that settles to a gentle
+    /// drift and stops by itself. Sits behind the card so the text stays
+    /// clear; skipped when the system asks for reduced motion.
+    private func startCelebration() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
+        func image(circle: Bool) -> CGImage? {
+            let size = NSSize(width: 9, height: circle ? 9 : 5)
+            return NSImage(size: size, flipped: false) { rect in
+                NSColor.white.setFill()
+                (circle ? NSBezierPath(ovalIn: rect) : NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1)).fill()
+                return true
+            }.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+        let colors: [NSColor] = [
+            NSColor(calibratedRed: 1.0, green: 0.45, blue: 0.6, alpha: 1),
+            NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.3, alpha: 1),
+            NSColor(calibratedRed: 0.45, green: 0.8, blue: 1.0, alpha: 1),
+            NSColor(calibratedRed: 0.7, green: 0.55, blue: 1.0, alpha: 1),
+            NSColor(calibratedRed: 0.5, green: 0.9, blue: 0.6, alpha: 1),
+        ]
+        let cells: [CAEmitterCell] = colors.enumerated().map { index, color in
+            let cell = CAEmitterCell()
+            cell.contents = image(circle: index % 2 == 1)
+            cell.color = color.cgColor
+            cell.birthRate = 7
+            cell.lifetime = 2.6
+            cell.lifetimeRange = 0.8
+            cell.velocity = 70
+            cell.velocityRange = 35
+            cell.emissionRange = .pi * 2
+            cell.yAcceleration = -55
+            cell.spin = 3
+            cell.spinRange = 4
+            cell.scale = 0.7
+            cell.scaleRange = 0.35
+            cell.alphaSpeed = -0.35
+            return cell
+        }
+        let emitter = CAEmitterLayer()
+        emitter.emitterShape = .rectangle
+        emitter.emitterMode = .outline
+        emitter.renderMode = .unordered
+        emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.midY)
+        emitter.emitterSize = bounds.size
+        emitter.emitterCells = cells
+        emitter.zPosition = -1
+        // A strong burst as the card lands, then a light drift, then done.
+        emitter.birthRate = 5
+        layer.addSublayer(emitter)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { emitter.birthRate = 0.8 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { emitter.birthRate = 0 }
     }
 
     /// Shared with the satellite windows (choice chips, close mark) via
