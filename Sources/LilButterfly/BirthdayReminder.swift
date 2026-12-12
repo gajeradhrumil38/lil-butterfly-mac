@@ -28,14 +28,6 @@ enum BirthdayReminder {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: nextBirthday(from: now, calendar: calendar)).day ?? 0
     }
 
-    /// Once a day, every day: the first visit of each new day carries the
-    /// reminder (visits come every 45–90 minutes, so it lands early). A day
-    /// that already had one stays quiet.
-    static func isDue(now: Date, lastShown: Date?, calendar: Calendar = .current) -> Bool {
-        guard let lastShown else { return true }
-        return !calendar.isDate(lastShown, inSameDayAs: now)
-    }
-
     /// "8 months, 23 days", "12 days", "1 month".
     static func span(from now: Date, calendar: Calendar = .current) -> String {
         let left = countdown(from: now, calendar: calendar)
@@ -122,4 +114,41 @@ enum BirthdayReminder {
         if left <= 30 { return roll < 0.34 ? .countdown : (roll < 0.67 ? .wish : .gift) }
         return roll < 0.7 ? .countdown : (roll < 0.85 ? .wish : .gift)
     }
+}
+
+/// Decides when today's one birthday reminder is due: after a random amount
+/// of real, at-the-screen time (3 to 60 minutes), re-rolled every day. The
+/// progress is saved, so a restart or an update does not lose it and several
+/// short sessions add up. On the birthday itself it is due after two minutes.
+struct BirthdayPacer: Codable, Equatable {
+    private var day: Date?
+    private var presentSeconds: TimeInterval = 0
+    private var threshold: TimeInterval = 0
+
+    static let onTheDaySeconds: TimeInterval = 120
+
+    static func randomThreshold() -> TimeInterval { .random(in: 3 * 60...60 * 60) }
+
+    /// Call once per tick. `present` is whether someone is really there to
+    /// see a card; only those ticks count. True when the reminder is due.
+    mutating func tick(now: Date, present: Bool, elapsed: TimeInterval, alreadyShownToday: Bool, onTheDay: Bool = false,
+                       calendar: Calendar = .current, rollThreshold: () -> TimeInterval = BirthdayPacer.randomThreshold) -> Bool {
+        let today = calendar.startOfDay(for: now)
+        if day != today {
+            day = today
+            presentSeconds = 0
+            threshold = rollThreshold()
+        }
+        guard present, !alreadyShownToday else { return false }
+        presentSeconds += elapsed
+        return presentSeconds >= (onTheDay ? min(threshold, Self.onTheDaySeconds) : threshold)
+    }
+
+    private static let key = "birthdayPacer"
+
+    static func load() -> BirthdayPacer {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(BirthdayPacer.self, from: $0) } ?? BirthdayPacer()
+    }
+
+    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
 }

@@ -381,13 +381,30 @@ final class RegressionTests: XCTestCase {
         XCTAssertGreaterThan(BirthdayReminder.daysUntil(from: after, calendar: calendar), 360)
     }
 
-    func testBirthdayReminderComesOnceEveryDay() {
+    func testBirthdayPacerCountsOnlyTimeAtTheScreenAndRerollsDaily() {
         let (now, calendar) = utcDay(2026, 12, 11)
-        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: nil, calendar: calendar))
-        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-3600), calendar: calendar))
-        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-86400), calendar: calendar))
-        let (day, _) = utcDay(2027, 9, 3)
-        XCTAssertFalse(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-3600), calendar: calendar))
+        var pacer = BirthdayPacer()
+        let roll: () -> TimeInterval = { 100 }
+        // Away: nothing counts, however long.
+        for _ in 0..<50 { XCTAssertFalse(pacer.tick(now: now, present: false, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll)) }
+        // Present: due once 100 s of presence has passed (4th tick of 30 s).
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        XCTAssertTrue(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        // Already shown today: never again.
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: true, calendar: calendar, rollThreshold: roll))
+        // Next day starts over.
+        // Saved and restored, progress included.
+        let restored = try? JSONDecoder().decode(BirthdayPacer.self, from: JSONEncoder().encode(pacer))
+        XCTAssertEqual(restored, pacer)
+        // On the birthday itself two minutes is enough, whatever was rolled.
+        var big = BirthdayPacer()
+        let huge: () -> TimeInterval = { 3000 }
+        for _ in 0..<3 { XCTAssertFalse(big.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, onTheDay: true, calendar: calendar, rollThreshold: huge)) }
+        XCTAssertTrue(big.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, onTheDay: true, calendar: calendar, rollThreshold: huge))
+        let tomorrow = now.addingTimeInterval(86400)
+        XCTAssertFalse(pacer.tick(now: tomorrow, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
     }
 
     func testTwentyBirthdayLinesAllDifferentAndRoundRobin() {

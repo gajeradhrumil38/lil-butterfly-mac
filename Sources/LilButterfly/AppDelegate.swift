@@ -12,12 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastVisit: LastVisit?
     /// Where the twenty birthday lines stand, kept across launches so the
     /// round carries on instead of starting over.
-    private func nextBirthdayVariant() -> Int {
-        var cycle = UserDefaults.standard.data(forKey: "birthdayVariants")
-            .flatMap { try? JSONDecoder().decode(BirthdayReminder.VariantCycle.self, from: $0) } ?? BirthdayReminder.VariantCycle()
-        let variant = cycle.take()
-        UserDefaults.standard.set(try? JSONEncoder().encode(cycle), forKey: "birthdayVariants")
-        return variant
+    private var birthdayCycle: BirthdayReminder.VariantCycle {
+        get {
+            UserDefaults.standard.data(forKey: "birthdayVariants")
+                .flatMap { try? JSONDecoder().decode(BirthdayReminder.VariantCycle.self, from: $0) } ?? BirthdayReminder.VariantCycle()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "birthdayVariants") }
     }
 
     private var birthdayLastShown: Date? {
@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         configureStatusIcon(updateAvailable: false)
         let menu = NSMenu(); menu.delegate = self; statusItem.menu = menu
-        rebuildMenu(menu); scheduleNext(); updateMeetingReminderTimer()
+        rebuildMenu(menu); scheduleNext(); startBirthdayWatcher(); updateMeetingReminderTimer()
         checkForUpdates(showResult: false)
         startPeriodicUpdateChecks()
         let workspace = NSWorkspace.shared.notificationCenter
@@ -158,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let welcomeMessage = "Hi there — just a gentle reminder to pause sometimes. I know you're hardworking and dedicated, but you deserve rest too. Made with a lot of care, just for you 🦋"
 
     @discardableResult
-    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, forceBirthday: BirthdayReminder.Kind? = nil, announcement: String? = nil) -> Bool {
+    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, announcement: String? = nil) -> Bool {
         guard manualOverride || !config.paused else { return false }
         guard manualOverride || !config.suppressDuringMeetings ||
                 (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()) else { return false }
@@ -198,26 +198,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actionTitle = "Update Now"
             onTapped = { [weak self] in self?.startSelfUpdate(release: pendingUpdate) }
             restingSeconds = max(config.restingSeconds, 14)
-        } else if forceBirthday != nil || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown)) {
-            // Once a day, a different line each time (twenty, then round again).
-            // See BirthdayReminder for which of the three cards it is.
-            let now = Date()
-            let variant = forceBirthday == nil ? nextBirthdayVariant() : Int.random(in: 0..<BirthdayReminder.headlines.count)
-            switch forceBirthday ?? BirthdayReminder.pickKind(now: now, roll: .random(in: 0..<1)) {
-            case .countdown:
-                message = BirthdayReminder.message(now: now, variant: variant)
-                celebrates = true
-            case .wish:
-                let content = CheckInContent.birthdayWish(now: now, variant: variant)
-                checkIn = content
-                message = content.question
-            case .gift:
-                let content = CheckInContent.birthdayGift(now: now, variant: variant)
-                checkIn = content
-                message = content.question
-            }
-            restingSeconds = max(config.restingSeconds, 10)
-            if forceBirthday == nil { markActivityNudgeShown = { [weak self] in self?.birthdayLastShown = Date() } }
         } else if !gentleOnly && activityTracker.continuousActiveSeconds >= ActivityTracker.longSessionThreshold
                     && !activityTracker.hasShownLongSessionNudgeThisSession {
             // A real uninterrupted multi-hour stretch gets the stronger,
@@ -322,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if config.mode == "docked" || config.mode == "window" {
             guard let motion = dockedOverlay?.visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, motion: visit.docked, recordsAnswer: !replaying, celebrates: visit.celebrates) else { return false }
             visit.docked = motion
+            lastCardShownAt = Date()
             return true
         }
         let sameScreen = visit.screenIndex.flatMap { overlays.indices.contains($0) && overlays[$0].isAvailable ? $0 : nil }
@@ -330,6 +311,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { return false }
         visit.screenIndex = index
         visit.roaming = motion
+        lastCardShownAt = Date()
+        return true
+    }
+
+    // MARK: Birthday — its own schedule, apart from the regular visits
+
+    private var birthdayPacer = BirthdayPacer.load()
+    private var birthdayTimer: Timer?
+    /// When any card last appeared (regular, wake hello, update, birthday).
+    private var lastCardShownAt = Date.distantPast
+    private static let birthdayTick: TimeInterval = 30
+
+    /// Checks every 30 s, but only counts the time someone is really at the
+    /// screen: display awake, unlocked, recent keyboard or mouse, not
+    /// paused, not quiet hours, not in a meeting. Each day it picks a
+    /// random amount of such time (3 to 60 minutes, saved across restarts) and shows the
+    /// reminder when it is used up — so it lands at an unpredictable moment
+    /// of an actual working session, never while the Mac sits idle or just
+    /// woke, and never twice in a day.
+    private func startBirthdayWatcher() {
+        birthdayTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.birthdayTick, repeats: true) { [weak self] _ in self?.birthdayTick() }
+        RunLoop.main.add(timer, forMode: .common)
+        birthdayTimer = timer
+    }
+
+    private func birthdayTick() {
+        let now = Date()
+        let present = Date() >= settlingUntil && isGoodMomentToInterrupt
+        let shownToday = birthdayLastShown.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
+        let due = birthdayPacer.tick(now: now, present: present, elapsed: Self.birthdayTick, alreadyShownToday: shownToday,
+                                     onTheDay: BirthdayReminder.daysUntil(from: now) == 0)
+        if present { birthdayPacer.save() }
+        guard due else { return }
+        // Stay clear of everything else: nothing on any screen right now, no
+        // card in the last two minutes (wake hello, update, regular), and
+        // the next regular visit not about to start.
+        guard !anyVisitInProgress,
+              now.timeIntervalSince(lastCardShownAt) > 120,
+              nextFireDate.map({ $0.timeIntervalSince(now) > 150 }) ?? true else { return }
+        showBirthday(kind: nil, scheduled: true)
+    }
+
+    private var anyVisitInProgress: Bool {
+        overlays.contains { !$0.isAvailable } || (dockedOverlay.map { !$0.isAvailable } ?? false)
+    }
+
+    @discardableResult
+    private func showBirthday(kind: BirthdayReminder.Kind?, scheduled: Bool) -> Bool {
+        let now = Date()
+        var cycle = birthdayCycle
+        let variant = scheduled ? cycle.take() : Int.random(in: 0..<BirthdayReminder.headlines.count)
+        var message: String
+        var checkIn: CheckInContent?
+        var celebrates = false
+        switch kind ?? BirthdayReminder.pickKind(now: now, roll: .random(in: 0..<1)) {
+        case .countdown:
+            message = BirthdayReminder.message(now: now, variant: variant)
+            celebrates = true
+        case .wish:
+            let content = CheckInContent.birthdayWish(now: now, variant: variant)
+            checkIn = content
+            message = content.question
+        case .gift:
+            let content = CheckInContent.birthdayGift(now: now, variant: variant)
+            checkIn = content
+            message = content.question
+        }
+        var visit = LastVisit(
+            message: message,
+            checkIn: checkIn?.settled(),
+            restingSeconds: max(config.restingSeconds, 10, checkIn?.style.minimumRestingSeconds ?? 0),
+            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex),
+            celebrates: celebrates
+        )
+        // Only a card that really appeared uses up the day and the line.
+        guard dispatch(&visit) else { return false }
+        lastVisit = visit
+        if scheduled {
+            birthdayLastShown = now
+            birthdayCycle = cycle
+        }
         return true
     }
 
@@ -702,7 +765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func testBirthdayTapped(_ sender: NSMenuItem) {
         let kind = (sender.representedObject as? String).flatMap(BirthdayReminder.Kind.init(rawValue:))
-        _ = fireVisit(manualOverride: true, forceBirthday: kind ?? .countdown)
+        _ = showBirthday(kind: kind ?? .countdown, scheduled: false)
     }
     @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
