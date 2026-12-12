@@ -476,4 +476,14 @@ final class RegressionTests: XCTestCase {
         queue.removeFirst()()
         XCTAssertEqual(fired, 1, "a newer sleep cancels the old wait")
     }
+
+    func testSmileVariationsNeverRepeatBackToBack() {
+        XCTAssertTrue(WakeGreeting.smilePool.contains("Hi Kavii 🦋"))
+        var last: String?
+        for _ in 0..<200 {
+            let next = WakeGreeting.smile(last: last)
+            XCTAssertNotEqual(next, last)
+            last = next
+        }
+    }
 }

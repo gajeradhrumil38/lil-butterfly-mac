@@ -35,6 +35,17 @@ struct WakeGreeting {
         return lines
     }
 
+    /// The quick hello on opening the lid. Always a greeting plus a name or
+    /// title, so it feels personal and never the same every time.
+    static let smilePool = [
+        "Hi 🦋", "Hi Kavii 🦋", "Hi Founder 🦋", "Hi Nanu Baby 🦋",
+        "Hey Kavii 💛", "Hello Founder ✨", "Hi Nanu Baby 💛", "Kavii! 🦋",
+    ]
+
+    static func smile(last: String? = nil) -> String {
+        smilePool.filter { $0 != last }.randomElement()!
+    }
+
     static func message(away: TimeInterval, now: Date = Date(), calendar: Calendar = .current) -> String {
         pool(away: away, hour: calendar.component(.hour, from: now)).randomElement()!
     }

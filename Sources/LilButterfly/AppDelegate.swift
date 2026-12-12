@@ -1075,12 +1075,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func showSmile() -> Bool {
         var visit = LastVisit(
-            message: "Hi 🦋",
+            message: WakeGreeting.smile(last: lastSmileText),
             restingSeconds: 3,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
         )
+        lastSmileText = visit.message
         return dispatch(&visit)
     }
+
+    private var lastSmileText: String?
 
     @discardableResult
     private func showWelcomeBack(away: TimeInterval = 3 * 3600) -> Bool {
