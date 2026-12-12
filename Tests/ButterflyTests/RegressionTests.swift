@@ -399,4 +399,36 @@ final class RegressionTests: XCTestCase {
         let hasConfetti = card.layer?.sublayers?.contains { $0 is CAEmitterLayer } ?? false
         XCTAssertEqual(hasConfetti, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
+
+    func testBirthdayCardsPickByDistanceAndAreNeverLogged() {
+        let (far, calendar) = utcDay(2026, 12, 11)
+        XCTAssertEqual(BirthdayReminder.pickKind(now: far, roll: 0.5, calendar: calendar), .countdown)
+        XCTAssertEqual(BirthdayReminder.pickKind(now: far, roll: 0.8, calendar: calendar), .wish)
+        XCTAssertEqual(BirthdayReminder.pickKind(now: far, roll: 0.95, calendar: calendar), .gift)
+        let (near, _) = utcDay(2027, 8, 20)
+        XCTAssertEqual(BirthdayReminder.pickKind(now: near, roll: 0.5, calendar: calendar), .wish)
+        let (day, _) = utcDay(2027, 9, 3)
+        XCTAssertEqual(BirthdayReminder.pickKind(now: day, roll: 0.0, calendar: calendar), .wish)
+
+        for _ in 0..<50 { XCTAssertFalse(CheckInContent.random().style.isBirthday) }
+
+        var logged: [String] = []
+        let card = CheckInContent.birthdayGift()
+        let bubble = BubbleView(message: card.question, choiceLabels: card.choices.map(\.label), checkInStyle: .birthdayGift, alternateTexts: card.possibleTexts)
+        let windows = CheckInControls.present(card, bubble: bubble, butterfly: ButterflyView(center: .zero, pinnedAssetIndex: 0), frame: { bubble.choiceFrame(at: $0) }, record: { logged.append($1) }, engaged: {}, leave: {})
+        defer { windows.forEach { $0.orderOut(nil) } }
+        XCTAssertEqual(windows.count, 3)
+        (windows[1].contentView?.subviews.first as? NSButton)?.performClick(nil)
+        XCTAssertTrue(logged.isEmpty)
+    }
+
+    func testEachBirthdayReactionStartsItsShow() {
+        let card = BubbleView(message: "Hi", illustration: .kind(.cake))
+        for reaction: BubbleView.Reaction in [.blowOut, .sparkles, .balloons, .sprinkles] {
+            card.react(reaction, grand: true)
+        }
+        let shows = card.layer?.sublayers?.filter { $0 is CAEmitterLayer }.count ?? 0
+        XCTAssertEqual(shows > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        XCTAssertEqual(BubbleView.Reaction.forBirthday(style: .birthdayGift, label: "🎈"), .balloons)
+    }
 }

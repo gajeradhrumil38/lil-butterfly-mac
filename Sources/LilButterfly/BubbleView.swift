@@ -560,30 +560,119 @@ final class BubbleView: NSView {
         }
     }
 
-    /// A burst of confetti from the card's edge that settles to a gentle
-    /// drift and stops by itself. Sits behind the card so the text stays
-    /// clear; skipped when the system asks for reduced motion.
-    private func startCelebration() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
-        func image(circle: Bool) -> CGImage? {
-            let size = NSSize(width: 9, height: circle ? 9 : 5)
-            return NSImage(size: size, flipped: false) { rect in
-                NSColor.white.setFill()
-                (circle ? NSBezierPath(ovalIn: rect) : NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1)).fill()
-                return true
-            }.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    // MARK: - Celebration
+
+    /// The little shows birthday cards put on, always behind the card so the
+    /// text stays clear.
+    enum Reaction {
+        case blowOut, sparkles, balloons, sprinkles
+
+        static func forBirthday(style: CheckInStyle, label: String) -> Reaction? {
+            switch style {
+            case .birthdayWish: return .blowOut
+            case .birthdayGift:
+                if label.contains("🎁") { return .sparkles }
+                if label.contains("🎈") { return .balloons }
+                return .sprinkles
+            default: return nil
+            }
         }
-        let colors: [NSColor] = [
-            NSColor(calibratedRed: 1.0, green: 0.45, blue: 0.6, alpha: 1),
-            NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.3, alpha: 1),
-            NSColor(calibratedRed: 0.45, green: 0.8, blue: 1.0, alpha: 1),
-            NSColor(calibratedRed: 0.7, green: 0.55, blue: 1.0, alpha: 1),
-            NSColor(calibratedRed: 0.5, green: 0.9, blue: 0.6, alpha: 1),
-        ]
-        let cells: [CAEmitterCell] = colors.enumerated().map { index, color in
+    }
+
+    private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// `grand` (the birthday itself) adds balloons to the candle's confetti.
+    func react(_ reaction: Reaction, grand: Bool = false) {
+        if reaction == .blowOut { illustrationView?.blowOutCandle() }
+        guard !reducesMotion, layer != nil else { return }
+        switch reaction {
+        case .blowOut:
+            emitAround(Self.confettiCells(), burst: 6, settle: 0.8, burstSeconds: 0.6, stopAfter: 3)
+            if grand { emitBesideCard(Self.balloonCells(), up: true) }
+        case .sparkles:
+            emitAround(Self.sparkleCells(), burst: 6, settle: 0, burstSeconds: 0.5, stopAfter: 0.7)
+        case .balloons:
+            emitBesideCard(Self.balloonCells(), up: true)
+        case .sprinkles:
+            emitBesideCard(Self.sprinkleCells(), up: false)
+        }
+    }
+
+    /// Confetti from the card's edge that settles to a gentle drift and stops
+    /// by itself; skipped when the system asks for reduced motion.
+    private func startCelebration() {
+        guard !reducesMotion else { return }
+        emitAround(Self.confettiCells(), burst: 5, settle: 0.8, burstSeconds: 0.5, stopAfter: 4.5)
+    }
+
+    private func emitAround(_ cells: [CAEmitterCell], burst: Float, settle: Float, burstSeconds: TimeInterval, stopAfter: TimeInterval) {
+        let emitter = CAEmitterLayer()
+        emitter.emitterShape = .rectangle
+        emitter.emitterMode = .outline
+        emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.midY)
+        emitter.emitterSize = bounds.size
+        run(emitter, cells: cells, burst: burst, settle: settle, burstSeconds: burstSeconds, stopAfter: stopAfter)
+    }
+
+    /// Balloons rise, or sprinkles fall, along both sides of the card.
+    private func emitBesideCard(_ cells: [CAEmitterCell], up: Bool) {
+        for x in [bounds.minX - 12, bounds.maxX + 12] {
+            let emitter = CAEmitterLayer()
+            emitter.emitterShape = .line
+            emitter.emitterPosition = CGPoint(x: x, y: up ? bounds.minY - 4 : bounds.maxY + 4)
+            emitter.emitterSize = CGSize(width: 0, height: 0)
+            let copies = cells.map { cell -> CAEmitterCell in
+                let copy = cell.copy() as! CAEmitterCell
+                copy.emissionLongitude = up ? .pi / 2 : -.pi / 2
+                return copy
+            }
+            run(emitter, cells: copies, burst: 3, settle: 0, burstSeconds: 1.2, stopAfter: 1.2)
+        }
+    }
+
+    private func run(_ emitter: CAEmitterLayer, cells: [CAEmitterCell], burst: Float, settle: Float, burstSeconds: TimeInterval, stopAfter: TimeInterval) {
+        guard let layer else { return }
+        emitter.emitterCells = cells
+        emitter.renderMode = .unordered
+        emitter.zPosition = -1
+        emitter.birthRate = burst
+        layer.addSublayer(emitter)
+        DispatchQueue.main.asyncAfter(deadline: .now() + burstSeconds) { emitter.birthRate = settle }
+        DispatchQueue.main.asyncAfter(deadline: .now() + stopAfter) { emitter.birthRate = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + stopAfter + 8) { emitter.removeFromSuperlayer() }
+    }
+
+    private static func particle(width: CGFloat, height: CGFloat, draw: @escaping (CGRect) -> NSBezierPath) -> CGImage? {
+        NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            NSColor.white.setFill()
+            draw(rect).fill()
+            return true
+        }.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
+    private static let partyColors: [NSColor] = [
+        NSColor(calibratedRed: 1.0, green: 0.45, blue: 0.6, alpha: 1),
+        NSColor(calibratedRed: 1.0, green: 0.8, blue: 0.3, alpha: 1),
+        NSColor(calibratedRed: 0.45, green: 0.8, blue: 1.0, alpha: 1),
+        NSColor(calibratedRed: 0.7, green: 0.55, blue: 1.0, alpha: 1),
+        NSColor(calibratedRed: 0.5, green: 0.9, blue: 0.6, alpha: 1),
+    ]
+
+    private static func cells(_ image: CGImage?, colors: [NSColor] = partyColors, configure: (CAEmitterCell, Int) -> Void) -> [CAEmitterCell] {
+        colors.enumerated().map { index, color in
             let cell = CAEmitterCell()
-            cell.contents = image(circle: index % 2 == 1)
+            cell.contents = image
             cell.color = color.cgColor
+            configure(cell, index)
+            return cell
+        }
+    }
+
+    private static func confettiCells() -> [CAEmitterCell] {
+        let rect = particle(width: 9, height: 5) { NSBezierPath(roundedRect: $0, xRadius: 1, yRadius: 1) }
+        let dot = particle(width: 9, height: 9) { NSBezierPath(ovalIn: $0) }
+        return cells(nil) { cell, index in
+            cell.contents = index % 2 == 1 ? dot : rect
             cell.birthRate = 7
             cell.lifetime = 2.6
             cell.lifetimeRange = 0.8
@@ -596,21 +685,78 @@ final class BubbleView: NSView {
             cell.scale = 0.7
             cell.scaleRange = 0.35
             cell.alphaSpeed = -0.35
-            return cell
         }
-        let emitter = CAEmitterLayer()
-        emitter.emitterShape = .rectangle
-        emitter.emitterMode = .outline
-        emitter.renderMode = .unordered
-        emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.midY)
-        emitter.emitterSize = bounds.size
-        emitter.emitterCells = cells
-        emitter.zPosition = -1
-        // A strong burst as the card lands, then a light drift, then done.
-        emitter.birthRate = 5
-        layer.addSublayer(emitter)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { emitter.birthRate = 0.8 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { emitter.birthRate = 0 }
+    }
+
+    private static func sparkleCells() -> [CAEmitterCell] {
+        let star = particle(width: 12, height: 12) { rect in
+            let path = NSBezierPath()
+            let c = CGPoint(x: rect.midX, y: rect.midY)
+            for step in 0..<8 {
+                let angle = CGFloat(step) * .pi / 4
+                let radius = step % 2 == 0 ? rect.width / 2 : rect.width / 6
+                let point = CGPoint(x: c.x + cos(angle) * radius, y: c.y + sin(angle) * radius)
+                step == 0 ? path.move(to: point) : path.line(to: point)
+            }
+            path.close()
+            return path
+        }
+        let gold = [NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.4, alpha: 1), NSColor.white, NSColor(calibratedRed: 1.0, green: 0.7, blue: 0.85, alpha: 1)]
+        return cells(star, colors: gold) { cell, _ in
+            cell.birthRate = 9
+            cell.lifetime = 0.9
+            cell.lifetimeRange = 0.3
+            cell.velocity = 45
+            cell.velocityRange = 25
+            cell.emissionRange = .pi * 2
+            cell.scale = 0.8
+            cell.scaleRange = 0.4
+            cell.scaleSpeed = -0.6
+            cell.spin = 2
+            cell.alphaSpeed = -1.0
+        }
+    }
+
+    private static func balloonCells() -> [CAEmitterCell] {
+        let balloon = particle(width: 16, height: 24) { rect in
+            let path = NSBezierPath(ovalIn: CGRect(x: 0, y: 7, width: rect.width, height: 17))
+            path.move(to: CGPoint(x: rect.midX, y: 8))
+            path.line(to: CGPoint(x: rect.midX - 2.5, y: 0))
+            path.line(to: CGPoint(x: rect.midX + 2.5, y: 0))
+            path.close()
+            return path
+        }
+        return cells(balloon) { cell, _ in
+            cell.birthRate = 1.1
+            cell.lifetime = 4
+            cell.lifetimeRange = 1
+            cell.velocity = 80
+            cell.velocityRange = 25
+            cell.emissionRange = 0.35
+            cell.spin = 0.15
+            cell.spinRange = 0.3
+            cell.scale = 1
+            cell.scaleRange = 0.25
+            cell.alphaSpeed = -0.2
+        }
+    }
+
+    private static func sprinkleCells() -> [CAEmitterCell] {
+        let stick = particle(width: 3, height: 9) { NSBezierPath(roundedRect: $0, xRadius: 1.5, yRadius: 1.5) }
+        return cells(stick) { cell, _ in
+            cell.birthRate = 6
+            cell.lifetime = 2.4
+            cell.lifetimeRange = 0.6
+            cell.velocity = 55
+            cell.velocityRange = 25
+            cell.emissionRange = 0.5
+            cell.yAcceleration = -45
+            cell.spin = 3
+            cell.spinRange = 3
+            cell.scale = 0.9
+            cell.scaleRange = 0.3
+            cell.alphaSpeed = -0.3
+        }
     }
 
     /// Shared with the satellite windows (choice chips, close mark) via

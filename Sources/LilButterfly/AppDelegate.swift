@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let welcomeMessage = "Hi there — just a gentle reminder to pause sometimes. I know you're hardworking and dedicated, but you deserve rest too. Made with a lot of care, just for you 🦋"
 
     @discardableResult
-    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, forceBirthday: Bool = false, announcement: String? = nil) -> Bool {
+    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, forceBirthday: BirthdayReminder.Kind? = nil, announcement: String? = nil) -> Bool {
         guard manualOverride || !config.paused else { return false }
         guard manualOverride || !config.suppressDuringMeetings ||
                 (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()) else { return false }
@@ -187,12 +187,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actionTitle = "Update Now"
             onTapped = { [weak self] in self?.startSelfUpdate(release: pendingUpdate) }
             restingSeconds = max(config.restingSeconds, 14)
-        } else if forceBirthday || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown, roll: .random(in: 0..<1))) {
-            // Now and then, not daily — see BirthdayReminder for how often.
-            message = BirthdayReminder.message(now: Date())
-            celebrates = true
+        } else if forceBirthday != nil || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown, roll: .random(in: 0..<1))) {
+            // Now and then, not daily — see BirthdayReminder for how often
+            // and which of the three cards it is.
+            let now = Date()
+            switch forceBirthday ?? BirthdayReminder.pickKind(now: now, roll: .random(in: 0..<1)) {
+            case .countdown:
+                message = BirthdayReminder.message(now: now)
+                celebrates = true
+            case .wish:
+                let content = CheckInContent.birthdayWish(now: now)
+                checkIn = content
+                message = content.question
+            case .gift:
+                let content = CheckInContent.birthdayGift(now: now)
+                checkIn = content
+                message = content.question
+            }
             restingSeconds = max(config.restingSeconds, 10)
-            if !forceBirthday { markActivityNudgeShown = { [weak self] in self?.birthdayLastShown = Date() } }
+            if forceBirthday == nil { markActivityNudgeShown = { [weak self] in self?.birthdayLastShown = Date() } }
         } else if !gentleOnly && activityTracker.continuousActiveSeconds >= ActivityTracker.longSessionThreshold
                     && !activityTracker.hasShownLongSessionNudgeThisSession {
             // A real uninterrupted multi-hour stretch gets the stronger,
@@ -370,7 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let testMenu = NSMenu(title: "Test")
         testMenu.minimumWidth = 250
         addItem(to: testMenu, title: "Show Butterfly (with a Friend)", action: #selector(showCompanionVisitTapped), symbol: "sparkles")
-        addItem(to: testMenu, title: "Birthday Preview", action: #selector(testBirthdayTapped), symbol: "birthday.cake")
+        let birthdayMenu = NSMenu(title: "Birthday")
+        for kind in BirthdayReminder.Kind.allCases {
+            let item = NSMenuItem(title: kind.title, action: #selector(testBirthdayTapped(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = kind.rawValue
+            birthdayMenu.addItem(item)
+        }
+        let birthdayItem = NSMenuItem(title: "Birthday Preview", action: nil, keyEquivalent: "")
+        birthdayItem.image = symbolImage("birthday.cake")
+        birthdayItem.submenu = birthdayMenu
+        testMenu.addItem(birthdayItem)
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
         addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
@@ -378,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkInTestMenu.minimumWidth = 240
         addCheckInTestItem(to: checkInTestMenu, title: "Random Choice-Row Variant", style: nil)
         checkInTestMenu.addItem(.separator())
-        for style in CheckInStyle.allCases {
+        for style in CheckInStyle.allCases where !style.isBirthday {
             addCheckInTestItem(to: checkInTestMenu, title: style.displayName, style: style)
         }
         checkInTestMenu.addItem(.separator())
@@ -665,7 +688,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let style = (sender.representedObject as? String).flatMap(CheckInStyle.init(rawValue:))
         _ = fireVisit(manualOverride: true, forcedCheckIn: style.map(CheckInContent.make) ?? CheckInContent.random())
     }
-    @objc private func testBirthdayTapped() { _ = fireVisit(manualOverride: true, forceBirthday: true) }
+    @objc private func testBirthdayTapped(_ sender: NSMenuItem) {
+        let kind = (sender.representedObject as? String).flatMap(BirthdayReminder.Kind.init(rawValue:))
+        _ = fireVisit(manualOverride: true, forceBirthday: kind ?? .countdown)
+    }
     @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {

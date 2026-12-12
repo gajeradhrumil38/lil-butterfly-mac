@@ -13,6 +13,8 @@ enum CheckInStyle: String, CaseIterable {
     case breatheWithMe
     case eyeRestReset
     case blinkBreak
+    case birthdayWish
+    case birthdayGift
 
     var displayName: String {
         switch self {
@@ -25,8 +27,12 @@ enum CheckInStyle: String, CaseIterable {
         case .breatheWithMe: return "Breathe With Me"
         case .eyeRestReset: return "20-20-20 Eye Rest"
         case .blinkBreak: return "Blink Break"
+        case .birthdayWish: return "Birthday Wish"
+        case .birthdayGift: return "Birthday Gift"
         }
     }
+
+    var isBirthday: Bool { self == .birthdayWish || self == .birthdayGift }
 
     /// True for the styles that ask nothing of the user at all — no chip,
     /// no drag, nothing to pick. They still reserve BubbleView's one
@@ -100,12 +106,13 @@ struct CheckInContent {
         case .breatheWithMe: return Self.breathingClosingLines + [Self.breatheInLine, Self.breatheOutLine]
         case .eyeRestReset: return Self.eyeRestClosingLines + Self.eyeRestCountdownPhrases.map { "\($0) \(Self.eyeRestSeconds)" }
         case .blinkBreak: return Self.blinkBreakClosingLines + ["Blink slowly with me…"]
-        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord: return choices.flatMap(\.replies)
+        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift: return choices.flatMap(\.replies)
         }
     }
 
     static func random() -> CheckInContent {
-        make(style: CheckInStyle.allCases.randomElement()!)
+        // Birthday cards come from the birthday reminder, never this roll.
+        make(style: CheckInStyle.allCases.filter { !$0.isBirthday }.randomElement()!)
     }
 
     static func make(style: CheckInStyle) -> CheckInContent {
@@ -119,6 +126,8 @@ struct CheckInContent {
         case .breatheWithMe: return breatheWithMe()
         case .eyeRestReset: return eyeRestReset()
         case .blinkBreak: return blinkBreak()
+        case .birthdayWish: return birthdayWish()
+        case .birthdayGift: return birthdayGift()
         }
     }
 
@@ -287,6 +296,33 @@ struct CheckInContent {
 
     static let blinkBreakClosingLines = ["Nice, that helps more than it seems.", "Good — your eyes needed that.", "A little moisture goes a long way 👀"]
     static func randomBlinkBreakClosingLine() -> String { blinkBreakClosingLines.randomElement()! }
+
+    /// One button: blow out the candle. The card says what is coming up, or
+    /// wishes a happy birthday on the day itself.
+    static func birthdayWish(now: Date = Date()) -> CheckInContent {
+        let today = BirthdayReminder.daysUntil(from: now) == 0
+        let span = BirthdayReminder.span(from: now)
+        let question = today
+            ? "Happy birthday! 🎂 Make a wish, then blow out the candle"
+            : ["Hey! \(span) until your birthday — make a wish early? 🕯️", "\(span) to go. Want to make a wish now? 🕯️"].randomElement()!
+        let replies = today
+            ? ["Wish made. May it come true 🌟", "Happy birthday! That one sounds good ✨", "Wished. Now go have the best day 🎉"]
+            : ["Wish made 🌟 I'll keep it secret.", "Wished! Now go make it happen.", "That's a good one. I can tell 🕯️"]
+        return CheckInContent(style: .birthdayWish, question: question, choices: [CheckInChoice(label: "Blow it out 🕯️", replies: replies)])
+    }
+
+    /// Three surprises, each with its own little show (see BubbleView.Reaction).
+    static func birthdayGift(now: Date = Date()) -> CheckInContent {
+        let today = BirthdayReminder.daysUntil(from: now) == 0
+        let span = BirthdayReminder.span(from: now)
+        let question = today ? "Happy birthday! 🎂 Pick your surprise" : "\(span) until your birthday — pick a surprise 🎁"
+        let lead = today ? "Happy birthday! " : ""
+        return CheckInContent(style: .birthdayGift, question: question, choices: [
+            CheckInChoice(label: "🎁", replies: [lead + "A little sparkle, just for you ✨"]),
+            CheckInChoice(label: "🎈", replies: [lead + "Up, up and away 🎈"]),
+            CheckInChoice(label: "🍰", replies: [lead + "Extra sprinkles on yours 🍰"]),
+        ])
+    }
 
     private static func pickAWord() -> CheckInContent {
         CheckInContent(style: .pickAWord, question: "Which word feels closest right now?", choices: [

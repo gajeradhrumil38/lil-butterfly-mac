@@ -26,6 +26,7 @@ enum IllustrationKind {
     /// looking into the distance next to its countdown.
     static func resolve(message: String, checkInStyle: CheckInStyle?) -> IllustrationKind? {
         if let checkInStyle {
+            if checkInStyle.isBirthday { return .cake }
             return checkInStyle == .eyeRestReset ? .eyesLookingFar : nil
         }
         let text = message.lowercased()
@@ -44,6 +45,7 @@ final class IllustrationView: NSView {
     /// layer), so the entrance can scale and tilt around the middle.
     private let root = CALayer()
     private var eyeLayers: [CALayer] = []
+    private var flameLayer: CAShapeLayer?
 
     init(kind: IllustrationKind, size: CGSize = CGSize(width: 30, height: 30)) {
         self.kind = kind
@@ -412,6 +414,7 @@ final class IllustrationView: NSView {
         flame.path = CGPath(ellipseIn: flame.bounds, transform: nil)
         flame.fillColor = NSColor(calibratedRed: 1.0, green: 0.7, blue: 0.2, alpha: 1).cgColor
         cake.addSublayer(flame)
+        flameLayer = flame
         root.addSublayer(cake)
 
         let flicker = CAKeyframeAnimation(keyPath: "transform.scale.y")
@@ -430,5 +433,47 @@ final class IllustrationView: NSView {
         bounce.duration = 2.2
         bounce.repeatCount = .infinity
         cake.add(bounce, forKey: "bounce")
+    }
+
+    /// Puts the candle out: the flame shrinks away and a few puffs of smoke
+    /// drift up and fade.
+    func blowOutCandle() {
+        guard let flame = flameLayer else { return }
+        flameLayer = nil
+        flame.removeAllAnimations()
+        let out = CABasicAnimation(keyPath: "transform.scale")
+        out.fromValue = 1
+        out.toValue = 0
+        out.duration = 0.25
+        flame.add(out, forKey: "out")
+        flame.opacity = 0
+        for index in 0..<3 {
+            let puff = CAShapeLayer()
+            puff.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
+            puff.position = CGPoint(x: 15, y: 27)
+            puff.path = CGPath(ellipseIn: puff.bounds, transform: nil)
+            puff.fillColor = NSColor(calibratedWhite: 0.9, alpha: 0.8).cgColor
+            puff.opacity = 0
+            root.addSublayer(puff)
+            let delay = CACurrentMediaTime() + Double(index) * 0.12
+            let rise = CABasicAnimation(keyPath: "position.y")
+            rise.fromValue = 27
+            rise.toValue = 40
+            let drift = CABasicAnimation(keyPath: "position.x")
+            drift.fromValue = 15
+            drift.toValue = 15 + CGFloat(index - 1) * 5
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 0.6
+            grow.toValue = 1.8
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 0.8, 0]
+            let group = CAAnimationGroup()
+            group.animations = [rise, drift, grow, fade]
+            group.duration = 1.1
+            group.beginTime = delay
+            group.fillMode = .backwards
+            puff.add(group, forKey: "smoke")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { puff.removeFromSuperlayer() }
+        }
     }
 }

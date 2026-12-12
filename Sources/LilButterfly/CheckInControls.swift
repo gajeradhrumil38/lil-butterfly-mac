@@ -32,7 +32,7 @@ enum CheckInControls {
         func answer(_ choice: String, reply: String) -> Bool {
             guard !didAnswer else { return false }
             didAnswer = true
-            record(checkIn.style.rawValue, choice)
+            if !checkIn.style.isBirthday { record(checkIn.style.rawValue, choice) }
             leaveAfterReading(reply)
             return true
         }
@@ -76,12 +76,15 @@ enum CheckInControls {
                 finish(with: checkIn.closingLine ?? CheckInContent.randomBlinkBreakClosingLine())
             }
             return []
-        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord:
+        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift:
             return checkIn.choices.enumerated().map { index, choice in
                 ChoiceButtonWindow(frame: frame(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
                     let reply = choice.replies.randomElement() ?? choice.replies[0]
                     guard answer(choice.label, reply: reply) else { return }
                     bubble.revealReply(reply)
+                    if let reaction = BubbleView.Reaction.forBirthday(style: checkIn.style, label: choice.label) {
+                        bubble.react(reaction, grand: BirthdayReminder.daysUntil(from: Date()) == 0)
+                    }
                 }
             }
         }

@@ -51,20 +51,45 @@ enum BirthdayReminder {
         return roll < 1.0 / 6.0
     }
 
-    static func message(now: Date, calendar: Calendar = .current, variant: Int = Int.random(in: 0..<3)) -> String {
+    /// "8 months, 23 days", "12 days", "1 month".
+    static func span(from now: Date, calendar: Calendar = .current) -> String {
         let left = countdown(from: now, calendar: calendar)
+        func plural(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
+        if left.months == 0 { return plural(left.days, "day") }
+        if left.days == 0 { return plural(left.months, "month") }
+        return "\(plural(left.months, "month")), \(plural(left.days, "day"))"
+    }
+
+    static func message(now: Date, calendar: Calendar = .current, variant: Int = Int.random(in: 0..<3)) -> String {
         let total = daysUntil(from: now, calendar: calendar)
         if total == 0 { return "Happy birthday! 🎂 Hope today is gentle and sweet 🎉" }
         if total == 1 { return "Tomorrow is your birthday! 🎂" }
-        func plural(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
-        let span: String
-        if left.months == 0 { span = plural(left.days, "day") }
-        else if left.days == 0 { span = plural(left.months, "month") }
-        else { span = "\(plural(left.months, "month")), \(plural(left.days, "day"))" }
+        let span = span(from: now, calendar: calendar)
         switch variant {
         case 0: return "Hey! \(span) until your birthday 🎂"
         case 1: return "\(span) to go until your birthday — cake time 🎂"
         default: return "Hey, just \(span) until September 3rd 🎂"
         }
+    }
+
+    enum Kind: String, CaseIterable {
+        case countdown, wish, gift
+
+        var title: String {
+            switch self {
+            case .countdown: return "Countdown"
+            case .wish: return "Make a Wish"
+            case .gift: return "Pick a Gift"
+            }
+        }
+    }
+
+    /// Far from the day it is mostly the quiet countdown; closer in, the
+    /// interactive cards join in; on the day itself it is always the wish.
+    static func pickKind(now: Date, roll: Double, calendar: Calendar = .current) -> Kind {
+        let left = daysUntil(from: now, calendar: calendar)
+        if left == 0 { return .wish }
+        if left <= 30 { return roll < 0.34 ? .countdown : (roll < 0.67 ? .wish : .gift) }
+        return roll < 0.7 ? .countdown : (roll < 0.85 ? .wish : .gift)
     }
 }
