@@ -381,16 +381,29 @@ final class RegressionTests: XCTestCase {
         XCTAssertGreaterThan(BirthdayReminder.daysUntil(from: after, calendar: calendar), 360)
     }
 
-    func testBirthdayReminderIsOccasionalAndCertainOnTheDay() {
+    func testBirthdayReminderComesOnceEveryDay() {
         let (now, calendar) = utcDay(2026, 12, 11)
-        let longAgo = now.addingTimeInterval(-15 * 86400)
-        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: nil, roll: 0.1, calendar: calendar))
-        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: nil, roll: 0.9, calendar: calendar))
-        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-3 * 86400), roll: 0.1, calendar: calendar))
-        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: longAgo, roll: 0.1, calendar: calendar))
+        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: nil, calendar: calendar))
+        XCTAssertFalse(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-3600), calendar: calendar))
+        XCTAssertTrue(BirthdayReminder.isDue(now: now, lastShown: now.addingTimeInterval(-86400), calendar: calendar))
         let (day, _) = utcDay(2027, 9, 3)
-        XCTAssertTrue(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-86400), roll: 0.99, calendar: calendar))
-        XCTAssertFalse(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-3600), roll: 0.0, calendar: calendar))
+        XCTAssertFalse(BirthdayReminder.isDue(now: day, lastShown: day.addingTimeInterval(-3600), calendar: calendar))
+    }
+
+    func testTwentyBirthdayLinesAllDifferentAndRoundRobin() {
+        let (now, calendar) = utcDay(2026, 12, 11)
+        XCTAssertEqual(BirthdayReminder.headlines.count, 20)
+        let lines = (0..<20).map { BirthdayReminder.message(now: now, calendar: calendar, variant: $0) }
+        XCTAssertEqual(Set(lines).count, 20)
+        XCTAssertTrue(lines.allSatisfy { $0.contains("8 months, 23 days") })
+        var cycle = BirthdayReminder.VariantCycle()
+        var previous: Int?
+        for _ in 0..<3 {
+            let round = (0..<20).map { _ in cycle.take() }
+            XCTAssertEqual(Set(round).count, 20)
+            XCTAssertNotEqual(round.first, previous)
+            previous = round.last
+        }
     }
 
     func testCelebrationCardBuildsAndStartsItsConfetti() {

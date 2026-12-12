@@ -1,7 +1,7 @@
 import Foundation
 
-/// A countdown to the birthday (September 3rd, fixed). It shows up now and
-/// then, not daily: the nearer the day, the more often.
+/// A countdown to the birthday (September 3rd, fixed). It shows up once a
+/// day, each time with a different line.
 enum BirthdayReminder {
     static let month = 9
     static let day = 3
@@ -28,27 +28,12 @@ enum BirthdayReminder {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: nextBirthday(from: now, calendar: calendar)).day ?? 0
     }
 
-    /// Minimum days between two reminders.
-    static func gapDays(daysUntil: Int) -> Int {
-        switch daysUntil {
-        case ..<8: return 1
-        case ..<31: return 3
-        case ..<91: return 7
-        default: return 14
-        }
-    }
-
-    /// `roll` is a random 0..<1: once the gap has passed, any one visit
-    /// carries the reminder about one time in six. The day itself is
-    /// certain, once.
-    static func isDue(now: Date, lastShown: Date?, roll: Double, calendar: Calendar = .current) -> Bool {
-        let left = daysUntil(from: now, calendar: calendar)
-        let sinceLast = lastShown.flatMap {
-            calendar.dateComponents([.day], from: calendar.startOfDay(for: $0), to: calendar.startOfDay(for: now)).day
-        }
-        if left == 0 { return (sinceLast ?? 1) >= 1 }
-        if let sinceLast, sinceLast < gapDays(daysUntil: left) { return false }
-        return roll < 1.0 / 6.0
+    /// Once a day, every day: the first visit of each new day carries the
+    /// reminder (visits come every 45–90 minutes, so it lands early). A day
+    /// that already had one stays quiet.
+    static func isDue(now: Date, lastShown: Date?, calendar: Calendar = .current) -> Bool {
+        guard let lastShown else { return true }
+        return !calendar.isDate(lastShown, inSameDayAs: now)
     }
 
     /// "8 months, 23 days", "12 days", "1 month".
@@ -60,15 +45,60 @@ enum BirthdayReminder {
         return "\(plural(left.months, "month")), \(plural(left.days, "day"))"
     }
 
-    static func message(now: Date, calendar: Calendar = .current, variant: Int = Int.random(in: 0..<3)) -> String {
+    /// Twenty ways to say how long is left. `{span}` is "8 months, 23 days".
+    static let headlines = [
+        "Hey! {span} until your birthday",
+        "{span} to go until your birthday",
+        "Psst… your birthday is {span} away",
+        "Only {span} until your special day",
+        "Counting down: {span} to your birthday",
+        "{span} and it's your birthday",
+        "Guess what? {span} until your birthday",
+        "Your birthday is {span} away",
+        "Hello you! {span} until your birthday",
+        "Just {span} until September 3rd",
+        "Mark the calendar: {span} to your birthday",
+        "{span} until the cake comes out",
+        "Little reminder: your birthday is in {span}",
+        "Getting closer… {span} to your birthday",
+        "Your day is coming: {span} to go",
+        "Hey you, {span} until you turn a year brighter",
+        "{span} until the best day of the year",
+        "The countdown is on: {span} until your birthday",
+        "Soon! {span} until your birthday",
+        "Hi there, your birthday is only {span} away",
+    ]
+
+    private static let trailers = ["🎂", "🎉", "🎈", "🍰", "✨"]
+
+    static func headline(now: Date, variant: Int, calendar: Calendar = .current) -> String {
+        headlines[((variant % headlines.count) + headlines.count) % headlines.count]
+            .replacingOccurrences(of: "{span}", with: span(from: now, calendar: calendar))
+    }
+
+    static func message(now: Date, calendar: Calendar = .current, variant: Int = Int.random(in: 0..<20)) -> String {
         let total = daysUntil(from: now, calendar: calendar)
         if total == 0 { return "Happy birthday! 🎂 Hope today is gentle and sweet 🎉" }
         if total == 1 { return "Tomorrow is your birthday! 🎂" }
-        let span = span(from: now, calendar: calendar)
-        switch variant {
-        case 0: return "Hey! \(span) until your birthday 🎂"
-        case 1: return "\(span) to go until your birthday — cake time 🎂"
-        default: return "Hey, just \(span) until September 3rd 🎂"
+        return headline(now: now, variant: variant, calendar: calendar) + " " + trailers[variant % trailers.count]
+    }
+
+    /// Walks all twenty in a shuffled order, then reshuffles and goes round
+    /// again, never opening a new round with the line that just closed one.
+    struct VariantCycle: Codable, Equatable {
+        var order: [Int] = []
+        var next = 0
+
+        mutating func take(count: Int = BirthdayReminder.headlines.count) -> Int {
+            if order.count != count || next >= order.count {
+                let last = order.last
+                var fresh = Array(0..<count).shuffled()
+                if fresh.count > 1, fresh.first == last { fresh.swapAt(0, fresh.count - 1) }
+                order = fresh
+                next = 0
+            }
+            defer { next += 1 }
+            return order[next]
         }
     }
 

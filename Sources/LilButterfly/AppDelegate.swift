@@ -10,6 +10,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var scheduleTimer: Timer?
     private var nextFireDate: Date?
     private var lastVisit: LastVisit?
+    /// Where the twenty birthday lines stand, kept across launches so the
+    /// round carries on instead of starting over.
+    private func nextBirthdayVariant() -> Int {
+        var cycle = UserDefaults.standard.data(forKey: "birthdayVariants")
+            .flatMap { try? JSONDecoder().decode(BirthdayReminder.VariantCycle.self, from: $0) } ?? BirthdayReminder.VariantCycle()
+        let variant = cycle.take()
+        UserDefaults.standard.set(try? JSONEncoder().encode(cycle), forKey: "birthdayVariants")
+        return variant
+    }
+
     private var birthdayLastShown: Date? {
         get { UserDefaults.standard.object(forKey: "birthdayLastShown") as? Date }
         set { UserDefaults.standard.set(newValue, forKey: "birthdayLastShown") }
@@ -188,20 +198,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             actionTitle = "Update Now"
             onTapped = { [weak self] in self?.startSelfUpdate(release: pendingUpdate) }
             restingSeconds = max(config.restingSeconds, 14)
-        } else if forceBirthday != nil || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown, roll: .random(in: 0..<1))) {
-            // Now and then, not daily — see BirthdayReminder for how often
-            // and which of the three cards it is.
+        } else if forceBirthday != nil || (!gentleOnly && BirthdayReminder.isDue(now: Date(), lastShown: birthdayLastShown)) {
+            // Once a day, a different line each time (twenty, then round again).
+            // See BirthdayReminder for which of the three cards it is.
             let now = Date()
+            let variant = forceBirthday == nil ? nextBirthdayVariant() : Int.random(in: 0..<BirthdayReminder.headlines.count)
             switch forceBirthday ?? BirthdayReminder.pickKind(now: now, roll: .random(in: 0..<1)) {
             case .countdown:
-                message = BirthdayReminder.message(now: now)
+                message = BirthdayReminder.message(now: now, variant: variant)
                 celebrates = true
             case .wish:
-                let content = CheckInContent.birthdayWish(now: now)
+                let content = CheckInContent.birthdayWish(now: now, variant: variant)
                 checkIn = content
                 message = content.question
             case .gift:
-                let content = CheckInContent.birthdayGift(now: now)
+                let content = CheckInContent.birthdayGift(now: now, variant: variant)
                 checkIn = content
                 message = content.question
             }

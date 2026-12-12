@@ -299,12 +299,11 @@ struct CheckInContent {
 
     /// One button: blow out the candle. The card says what is coming up, or
     /// wishes a happy birthday on the day itself.
-    static func birthdayWish(now: Date = Date()) -> CheckInContent {
+    static func birthdayWish(now: Date = Date(), variant: Int = Int.random(in: 0..<20)) -> CheckInContent {
         let today = BirthdayReminder.daysUntil(from: now) == 0
-        let span = BirthdayReminder.span(from: now)
         let question = today
             ? "Happy birthday! 🎂 Make a wish, then blow out the candle"
-            : ["Hey! \(span) until your birthday — make a wish early? 🕯️", "\(span) to go. Want to make a wish now? 🕯️"].randomElement()!
+            : BirthdayReminder.headline(now: now, variant: variant) + " — make a wish early? 🕯️"
         let replies = today
             ? ["Wish made. May it come true 🌟", "Happy birthday! That one sounds good ✨", "Wished. Now go have the best day 🎉"]
             : ["Wish made 🌟 I'll keep it secret.", "Wished! Now go make it happen.", "That's a good one. I can tell 🕯️"]
@@ -312,10 +311,9 @@ struct CheckInContent {
     }
 
     /// Three surprises, each with its own little show (see BubbleView.Reaction).
-    static func birthdayGift(now: Date = Date()) -> CheckInContent {
+    static func birthdayGift(now: Date = Date(), variant: Int = Int.random(in: 0..<20)) -> CheckInContent {
         let today = BirthdayReminder.daysUntil(from: now) == 0
-        let span = BirthdayReminder.span(from: now)
-        let question = today ? "Happy birthday! 🎂 Pick your surprise" : "\(span) until your birthday — pick a surprise 🎁"
+        let question = today ? "Happy birthday! 🎂 Pick your surprise" : BirthdayReminder.headline(now: now, variant: variant) + " — pick a surprise 🎁"
         let lead = today ? "Happy birthday! " : ""
         return CheckInContent(style: .birthdayGift, question: question, choices: [
             CheckInChoice(label: "🎁", replies: [lead + "A little sparkle, just for you ✨"]),
