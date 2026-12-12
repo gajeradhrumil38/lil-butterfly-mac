@@ -431,4 +431,49 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(shows > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         XCTAssertEqual(BubbleView.Reaction.forBirthday(style: .birthdayGift, label: "🎈"), .balloons)
     }
+
+    func testSmileComesOftenButTheWelcomeStaysRare() {
+        var greeting = WakeGreeting()
+        let start = Date()
+        XCTAssertFalse(greeting.shouldSmile(after: 30, at: start), "a quick lid flick is not a break")
+        XCTAssertTrue(greeting.shouldSmile(after: 3 * 60, at: start))
+        greeting.markSmiled(at: start)
+        XCTAssertFalse(greeting.shouldSmile(after: 3 * 60, at: start + 10 * 60))
+        XCTAssertTrue(greeting.shouldSmile(after: 3 * 60, at: start + 16 * 60))
+        // The card keeps its own, stricter rules.
+        XCTAssertFalse(greeting.shouldGreet(after: 10 * 60, at: start))
+        XCTAssertTrue(greeting.shouldGreet(after: 40 * 60, at: start))
+    }
+
+    func testWelcomeWordingFollowsTimeOfDayAndBreakLength() {
+        let short = WakeGreeting.pool(away: 40 * 60, hour: 9)
+        XCTAssertTrue(short.contains("Good morning 🌅"))
+        XCTAssertFalse(short.contains { $0.contains("hours") })
+        let long = WakeGreeting.pool(away: 3 * 3600, hour: 20)
+        XCTAssertTrue(long.contains("Good evening 🦋"))
+        XCTAssertTrue(long.contains("Back after 3 hours — water first?"))
+        XCTAssertFalse(WakeGreeting.pool(away: 40 * 60, hour: 14).contains("Good morning 🌅"))
+    }
+
+    func testWakeWaitsUntilTheMacIsReadyAndGivesUpWhenSlept() {
+        var queue: [() -> Void] = []
+        var ready = false
+        var fired = 0
+        ReadinessWait.run(isReady: { ready }, isStillWanted: { true }, schedule: { _, work in queue.append(work) }, then: { fired += 1 })
+        XCTAssertEqual(fired, 0)
+        queue.removeFirst()()
+        XCTAssertEqual(fired, 0)
+        ready = true
+        queue.removeFirst()()
+        XCTAssertEqual(fired, 1)
+        XCTAssertTrue(queue.isEmpty)
+
+        var wanted = true
+        ready = false
+        ReadinessWait.run(isReady: { ready }, isStillWanted: { wanted }, schedule: { _, work in queue.append(work) }, then: { fired += 1 })
+        wanted = false
+        ready = true
+        queue.removeFirst()()
+        XCTAssertEqual(fired, 1, "a newer sleep cancels the old wait")
+    }
 }

@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var wakeGreeting = WakeGreeting()
     private var settlingUntil = Date.distantPast
+    private var wakeID = 0
     private var updateCheckTimer: Timer?
     private lazy var updateChecker = UpdateChecker(currentVersion: installedVersion)
     private lazy var selfUpdater = SelfUpdater()
@@ -395,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         birthdayItem.submenu = birthdayMenu
         testMenu.addItem(birthdayItem)
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
+        addItem(to: testMenu, title: "Smile Preview", action: #selector(testSmileTapped), symbol: "face.smiling")
         addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
         let checkInTestMenu = NSMenu(title: "Interactive Check-In")
@@ -692,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let kind = (sender.representedObject as? String).flatMap(BirthdayReminder.Kind.init(rawValue:))
         _ = fireVisit(manualOverride: true, forceBirthday: kind ?? .countdown)
     }
+    @objc private func testSmileTapped() { showSmile() }
     @objc private func testWelcomeBackTapped() { showWelcomeBack() }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {
@@ -992,7 +995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// For cards the user didn't ask for: not paused, not in quiet hours,
     /// someone at the keyboard, and not in a meeting.
     private var isGoodMomentToInterrupt: Bool {
-        !config.paused && !config.isQuietHour() && !activityTracker.isIdle
+        isReadyToBeSeen && !config.paused && !config.isQuietHour() && !activityTracker.isIdle
             && (!config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()))
     }
 
@@ -1008,29 +1011,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateCheckTimer = timer
     }
 
-    @objc private func macWentToSleep() { wakeGreeting.sleep() }
+    @objc private func macWentToSleep() {
+        wakeGreeting.sleep()
+        settlingUntil = .distantPast
+    }
 
-    /// Timers don't advance during sleep, so check again on waking. Waits for
-    /// the user to settle in; an update card, if due, takes the place of the
-    /// greeting so there is never more than one.
+    /// Asked of the system each time, not remembered from notifications,
+    /// whose order around sleep and wake is not dependable (a late "locked"
+    /// notice once cancelled the smile).
+    private var isReadyToBeSeen: Bool {
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return false }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["CGSSessionScreenIsLocked"] as? Bool) != true
+    }
+
+    private func whenReadyToBeSeen(wake id: Int, then action: @escaping () -> Void) {
+        ReadinessWait.run(
+            isReady: { [weak self] in self?.isReadyToBeSeen ?? false },
+            isStillWanted: { [weak self] in self.map { $0.wakeID == id && $0.wakeGreeting.asleepSince == nil } ?? false },
+            then: action
+        )
+    }
+
+    /// Opening the lid: first a quick smile once the desktop is showing, then,
+    /// after the user has been back for a while, an update check and maybe a
+    /// welcome card (an update card takes its place, never both).
     @objc private func macWokeUp() {
         guard let away = wakeGreeting.wake() else { return }
-        settlingUntil = Date().addingTimeInterval(WakeGreeting.settleDelay)
-        DispatchQueue.main.asyncAfter(deadline: .now() + WakeGreeting.settleDelay) { [weak self] in
-            guard let self, self.wakeGreeting.asleepSince == nil else { return }
-            self.settlingUntil = .distantPast
-            self.checkForUpdates(showResult: false) { [weak self] updateShown in
-                guard let self, !updateShown, self.isGoodMomentToInterrupt,
-                      self.wakeGreeting.shouldGreet(after: away) else { return }
-                if self.showWelcomeBack() { self.wakeGreeting.markGreeted() }
+        wakeID += 1
+        let id = wakeID
+        settlingUntil = .distantFuture
+        func current(_ self: AppDelegate) -> Bool { id == self.wakeID && self.wakeGreeting.asleepSince == nil }
+
+        if wakeGreeting.shouldSmile(after: away) {
+            whenReadyToBeSeen(wake: id) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    guard let self, current(self), self.canSmile else { return }
+                    if self.showSmile() { self.wakeGreeting.markSmiled() }
+                }
+            }
+        }
+        whenReadyToBeSeen(wake: id) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + WakeGreeting.settleDelay) {
+                guard let self, current(self) else { return }
+                self.settlingUntil = .distantPast
+                self.checkForUpdates(showResult: false) { [weak self] updateShown in
+                    guard let self, !updateShown, self.isGoodMomentToInterrupt,
+                          self.wakeGreeting.shouldGreet(after: away) else { return }
+                    if self.showWelcomeBack(away: away) { self.wakeGreeting.markGreeted() }
+                }
             }
         }
     }
 
+    /// The smile is too small to need the keyboard to be busy (unlocking may
+    /// not even count as activity), but it still respects pause, quiet hours
+    /// and meetings.
+    private var canSmile: Bool {
+        isReadyToBeSeen && !config.paused && !config.isQuietHour()
+            && (!config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()))
+    }
+
+    /// A butterfly with a smile and nothing else, gone in a few seconds. Not
+    /// kept for Show Last Again, so it never replaces a real message there.
     @discardableResult
-    private func showWelcomeBack() -> Bool {
+    private func showSmile() -> Bool {
         var visit = LastVisit(
-            message: WakeGreeting.messages.randomElement()!,
+            message: "😊",
+            restingSeconds: 3,
+            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
+        )
+        return dispatch(&visit)
+    }
+
+    @discardableResult
+    private func showWelcomeBack(away: TimeInterval = 3 * 3600) -> Bool {
+        var visit = LastVisit(
+            message: WakeGreeting.message(away: away),
             restingSeconds: 4,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
         )
