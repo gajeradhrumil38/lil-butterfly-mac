@@ -326,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Checks every 30 s, but only counts the time someone is really at the
     /// screen: display awake, unlocked, recent keyboard or mouse, not
     /// paused, not quiet hours, not in a meeting. Each day it picks a
-    /// random amount of such time (3 to 60 minutes, saved across restarts) and shows the
+    /// random amount of such time (1 to 20 minutes, saved across restarts) and shows the
     /// reminder when it is used up — so it lands at an unpredictable moment
     /// of an actual working session, never while the Mac sits idle or just
     /// woke, and never twice in a day.

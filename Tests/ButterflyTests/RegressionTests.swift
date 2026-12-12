@@ -517,3 +517,16 @@ final class RegressionTests: XCTestCase {
         }
     }
 }
+
+final class BirthdayPacerRangeTests: XCTestCase {
+    func testAnyDayWithTwentyMinutesAtTheScreenGetsTheReminder() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date()
+        for _ in 0..<500 {
+            var pacer = BirthdayPacer()
+            var shown = false
+            for _ in 0..<41 { shown = pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar) || shown }
+            XCTAssertTrue(shown)
+        }
+    }
+}

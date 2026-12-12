@@ -117,7 +117,7 @@ enum BirthdayReminder {
 }
 
 /// Decides when today's one birthday reminder is due: after a random amount
-/// of real, at-the-screen time (3 to 60 minutes), re-rolled every day. The
+/// of real, at-the-screen time (1 to 20 minutes), re-rolled every day. The
 /// progress is saved, so a restart or an update does not lose it and several
 /// short sessions add up. On the birthday itself it is due after two minutes.
 struct BirthdayPacer: Codable, Equatable {
@@ -127,7 +127,7 @@ struct BirthdayPacer: Codable, Equatable {
 
     static let onTheDaySeconds: TimeInterval = 120
 
-    static func randomThreshold() -> TimeInterval { .random(in: 3 * 60...60 * 60) }
+    static func randomThreshold() -> TimeInterval { .random(in: 60...20 * 60) }
 
     /// Call once per tick. `present` is whether someone is really there to
     /// see a card; only those ticks count. True when the reminder is due.
