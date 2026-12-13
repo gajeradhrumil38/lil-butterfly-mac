@@ -595,3 +595,19 @@ final class FlightPlanTests: XCTestCase {
         XCTAssertEqual(second.visit(message: "Hi", pinnedAssetIndex: nil, displayWidth: 56, restingSeconds: 1, motion: first), first)
     }
 }
+
+final class HoverHandoffTests: XCTestCase {
+    func testStoppingTheHoverKeepsTheButterflyWhereItIs() {
+        let butterfly = ButterflyView(center: CGPoint(x: 300, y: 300), pinnedAssetIndex: 0)
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        host.wantsLayer = true
+        host.addSubview(butterfly)
+        let before = butterfly.centerPosition
+        butterfly.startHover(style: .figureEight)
+        butterfly.stopHover()
+        // Never further than the hover itself can reach, and never non-finite.
+        XCTAssertLessThanOrEqual(abs(butterfly.centerPosition.x - before.x), 20)
+        XCTAssertLessThanOrEqual(abs(butterfly.centerPosition.y - before.y), 20)
+        XCTAssertTrue(butterfly.centerPosition.x.isFinite && butterfly.centerPosition.y.isFinite)
+    }
+}

@@ -242,23 +242,41 @@ final class ButterflyView: NSView {
         orbit.repeatCount = .infinity
         layer.add(orbit, forKey: "hoverOrbit")
 
-        let sway = CABasicAnimation(keyPath: "transform.rotation.z")
-        sway.fromValue = -0.06
-        sway.toValue = 0.06
-        sway.duration = 1.2
-        sway.autoreverses = true
+        // Starts and ends level, so landing into the hover has no tilt jump.
+        let sway = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        sway.values = [0, 0.06, 0, -0.06, 0]
+        sway.duration = 2.4
+        sway.calculationMode = .cubic
         sway.repeatCount = .infinity
-        sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(sway, forKey: "hoverSway")
         startRestingRhythm()
     }
 
     /// Stops the idle hover — call before starting a new flyPath, since
     /// flyPath's own tilt animation targets the same rotation.z component.
+    ///
+    /// The hover only ever moves the *presentation* layer, so just removing
+    /// it would snap the butterfly from wherever it was in its little orbit
+    /// back to the rest point (up to a dozen points, and only sometimes,
+    /// depending on the moment — it read as a glitch right as the card
+    /// started to leave). So first make the real position and tilt equal
+    /// what is on screen, then remove the animation: nothing moves.
     func stopHover() {
         rhythmGeneration += 1
-        layer?.removeAnimation(forKey: "hoverOrbit")
-        layer?.removeAnimation(forKey: "hoverSway")
+        if let layer, layer.animation(forKey: "hoverOrbit") != nil, let shown = layer.presentation() {
+            let position = shown.position
+            let tilt = (shown.value(forKeyPath: "transform.rotation.z") as? NSNumber)?.doubleValue ?? 0
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.removeAnimation(forKey: "hoverOrbit")
+            layer.removeAnimation(forKey: "hoverSway")
+            setFrameOrigin(position)
+            layer.transform = CATransform3DMakeRotation(CGFloat(tilt), 0, 0, 1)
+            CATransaction.commit()
+        } else {
+            layer?.removeAnimation(forKey: "hoverOrbit")
+            layer?.removeAnimation(forKey: "hoverSway")
+        }
         setCharacterRate(1)
     }
 
@@ -291,6 +309,12 @@ final class ButterflyView: NSView {
             if index == 0 { cgPath.move(to: point) } else { cgPath.addLine(to: point) }
         }
 
+        // Carry any leftover tilt (from stopHover) into the flight and fade
+        // it out, so the take-off starts exactly where it was.
+        let startTilt = atan2(layer.transform.m12, layer.transform.m11)
+        let tilts = plan.steps.enumerated().map { index, step in
+            step.tilt + startTilt * (1 - CGFloat(index) / CGFloat(plan.steps.count - 1))
+        }
         centerPosition = to // final model value, set up front via the view's own frame API
         layer.transform = CATransform3DIdentity
 
@@ -302,7 +326,7 @@ final class ButterflyView: NSView {
         layer.add(anim, forKey: "flight")
 
         let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        tilt.values = plan.steps.map { NSNumber(value: Double($0.tilt)) }
+        tilt.values = tilts.map { NSNumber(value: Double($0)) }
         tilt.duration = duration
         tilt.calculationMode = .cubic
         tilt.fillMode = .forwards
