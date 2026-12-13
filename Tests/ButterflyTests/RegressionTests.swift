@@ -530,3 +530,68 @@ final class BirthdayPacerRangeTests: XCTestCase {
         }
     }
 }
+
+final class FlightPlanTests: XCTestCase {
+    private let from = CGPoint(x: -60, y: 400)
+    private let to = CGPoint(x: 420, y: 520)
+
+    func testEveryStyleLandsExactlyAndStaysFinite() {
+        for style in FlightStyle.allCases {
+            for arriving in [true, false] {
+                for calm in [false, true] {
+                    let plan = FlightPlan.make(from: from, to: to, style: style, seed: 42, arriving: arriving, calm: calm)
+                    XCTAssertEqual(plan.steps.first?.point.x ?? 0, from.x, accuracy: 0.001)
+                    XCTAssertEqual(plan.steps.last?.point, to)
+                    XCTAssertEqual(plan.steps.last?.tilt, 0)
+                    for step in plan.steps {
+                        XCTAssertTrue(step.point.x.isFinite && step.point.y.isFinite)
+                        XCTAssertLessThanOrEqual(abs(step.tilt), 0.35 + 1e-9)
+                        XCTAssertTrue((0.8...1.0).contains(step.scale))
+                    }
+                }
+            }
+        }
+    }
+
+    func testSameSeedFliesTheSameAndDifferentSeedsDiffer() {
+        let a = FlightPlan.make(from: from, to: to, style: .swoop, seed: 7, arriving: true)
+        let b = FlightPlan.make(from: from, to: to, style: .swoop, seed: 7, arriving: true)
+        let c = FlightPlan.make(from: from, to: to, style: .swoop, seed: 8, arriving: true)
+        XCTAssertEqual(a.steps, b.steps)
+        XCTAssertNotEqual(a.steps, c.steps)
+    }
+
+    func testCalmFlightNeverOvershootsAndStaysShallow() {
+        let calm = FlightPlan.make(from: from, to: to, style: .loop, seed: 3, arriving: true, calm: true)
+        let along = { (p: CGPoint) in (p.x - self.from.x) / (self.to.x - self.from.x) }
+        XCTAssertTrue(calm.steps.allSatisfy { along($0.point) <= 1.001 })
+        XCTAssertTrue(calm.steps.allSatisfy { $0.scale == 1 })
+    }
+
+    func testLandingSettlesWithOnlyASmallOvershoot() {
+        let plan = FlightPlan.make(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 500, y: 0), style: .glide, seed: 5, arriving: true)
+        let furthest = plan.steps.map(\.point.x).max() ?? 0
+        XCTAssertGreaterThan(furthest, 500)
+        XCTAssertLessThan(furthest, 525)
+    }
+
+    func testEveryHoverStartsAndEndsAtZeroAndStaysSmall() {
+        for style in HoverStyle.allCases {
+            let plan = HoverPlan.make(style)
+            XCTAssertEqual(plan.offsets.first?.x ?? 1, 0, accuracy: 1e-6)
+            XCTAssertEqual(plan.offsets.first?.y ?? 1, 0, accuracy: 1e-6)
+            XCTAssertEqual(plan.offsets.last, plan.offsets.first)
+            XCTAssertTrue(plan.offsets.allSatisfy { abs($0.x) <= 20 && abs($0.y) <= 20 })
+            XCTAssertGreaterThan(HoverPlan.make(style, speed: 2).duration, 0)
+            XCTAssertLessThan(HoverPlan.make(style, speed: 2).duration, plan.duration)
+        }
+    }
+
+    func testLittleOneVisitReplaysTheSameWay() throws {
+        let overlay = ScreenOverlay(screen: try XCTUnwrap(NSScreen.main))
+        let first = try XCTUnwrap(overlay.visit(message: "Hi", pinnedAssetIndex: nil, displayWidth: 56, restingSeconds: 1, littleOne: true))
+        XCTAssertNotNil(first.littleOneAssetIndex)
+        let second = ScreenOverlay(screen: try XCTUnwrap(NSScreen.main))
+        XCTAssertEqual(second.visit(message: "Hi", pinnedAssetIndex: nil, displayWidth: 56, restingSeconds: 1, motion: first), first)
+    }
+}

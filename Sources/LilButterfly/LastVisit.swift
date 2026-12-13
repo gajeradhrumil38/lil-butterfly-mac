@@ -6,6 +6,16 @@ struct RoamingMotion: Equatable {
     let rest: CGPoint
     let assetIndex: Int
     let companionAssetIndex: Int?
+    /// How it arrived, how it held position, how it left, and the small
+    /// butterfly that came along (if any) with its own flights.
+    var arrival = FlightStyle.swoop
+    var arrivalSeed: UInt64 = 1
+    var hover = HoverStyle.circle
+    var exit = FlightStyle.swoop
+    var exitSeed: UInt64 = 1
+    var littleOneAssetIndex: Int?
+    var littleArrivalSeed: UInt64 = 1
+    var littleExitSeed: UInt64 = 1
 }
 
 /// The same for a docked visit. `venture` is where the butterfly flew to
@@ -22,6 +32,8 @@ struct LastVisit {
     var restingSeconds: Double
     var displayWidth: CGFloat
     var withCompanion = false
+    /// nil: the dice decide; true: always bring the little one (previews).
+    var littleOne: Bool?
     var celebrates = false
     var screenIndex: Int?
     var roaming: RoamingMotion?

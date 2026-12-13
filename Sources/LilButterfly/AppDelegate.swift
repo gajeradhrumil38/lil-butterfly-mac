@@ -158,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let welcomeMessage = "Hi there — just a gentle reminder to pause sometimes. I know you're hardworking and dedicated, but you deserve rest too. Made with a lot of care, just for you 🦋"
 
     @discardableResult
-    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, announcement: String? = nil) -> Bool {
+    private func fireVisit(manualOverride: Bool = false, forcedCheckIn: CheckInContent? = nil, forceCompanionVisit: Bool = false, forceLittleOne: Bool = false, announcement: String? = nil) -> Bool {
         guard manualOverride || !config.paused else { return false }
         guard manualOverride || !config.suppressDuringMeetings ||
                 (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()) else { return false }
@@ -274,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             restingSeconds: restingSeconds,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex),
             withCompanion: companionVisit,
+            littleOne: forceLittleOne ? true : nil,
             celebrates: celebrates
         )
         let dispatched = dispatch(&visit, actionTitle: actionTitle, onTapped: onTapped)
@@ -307,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let sameScreen = visit.screenIndex.flatMap { overlays.indices.contains($0) && overlays[$0].isAvailable ? $0 : nil }
         guard let index = sameScreen ?? overlays.indices.filter({ overlays[$0].isAvailable }).randomElement(),
-              let motion = overlays[index].visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, withCompanion: visit.withCompanion, motion: visit.roaming, recordsAnswer: !replaying, celebrates: visit.celebrates)
+              let motion = overlays[index].visit(message: visit.message, pinnedAssetIndex: config.pinnedAssetIndex, displayWidth: visit.displayWidth, restingSeconds: visit.restingSeconds, actionTitle: actionTitle, onTapped: onTapped, checkIn: visit.checkIn, withCompanion: visit.withCompanion, littleOne: visit.littleOne, motion: visit.roaming, recordsAnswer: !replaying, celebrates: visit.celebrates)
         else { return false }
         visit.screenIndex = index
         visit.roaming = motion
@@ -458,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let testMenu = NSMenu(title: "Test")
         testMenu.minimumWidth = 250
         addItem(to: testMenu, title: "Show Butterfly (with a Friend)", action: #selector(showCompanionVisitTapped), symbol: "sparkles")
+        addItem(to: testMenu, title: "Show Butterfly (with a Little One)", action: #selector(showLittleOneVisitTapped), symbol: "sparkle")
         let birthdayMenu = NSMenu(title: "Birthday")
         for kind in BirthdayReminder.Kind.allCases {
             let item = NSMenuItem(title: kind.title, action: #selector(testBirthdayTapped(_:)), keyEquivalent: "")
@@ -749,6 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showNowTapped() { _ = fireVisit(manualOverride: true) }
+    @objc private func showLittleOneVisitTapped() { _ = fireVisit(manualOverride: true, forceLittleOne: true) }
     @objc private func showCompanionVisitTapped() { _ = fireVisit(manualOverride: true, forceCompanionVisit: true) }
 
     /// Opens a check-in on demand so every choice can be exercised without

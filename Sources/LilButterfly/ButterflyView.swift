@@ -153,15 +153,40 @@ final class ButterflyView: NSView {
         rightWing.add(flutterDelayed, forKey: "flutter")
     }
 
+    // MARK: Wing rhythm
+
+    /// Three things set how fast the wings beat, and they multiply: the
+    /// check-ins' own slow-down or speed-up (`externalRate`), the butterfly's
+    /// mood of the moment (`characterRate`: quick in flight, a held beat when
+    /// gliding, relaxed when resting), and how lively this one is by nature
+    /// (`flapScale`, higher for the little one).
+    private var externalRate: CGFloat = 1
+    private var characterRate: CGFloat = 1
+    var flapScale: CGFloat = 1 { didSet { applyRate() } }
+    private var rhythmGeneration = 0
+
+    private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
     /// Temporarily slows (rate < 1) or restores (rate = 1) the wing-flutter
     /// without restarting or jumping it — used by the Breathe-with-me
     /// check-in so the butterfly's own motion visibly settles in time with
-    /// the breathing prompt, then speeds back up once it's done. Changing
-    /// a layer's `speed` alone would jump the animation's phase at the
-    /// moment of the change; capturing its current local time into
-    /// `timeOffset` first (the standard CALayer pause/resume recipe,
-    /// generalized to any rate rather than just 0) keeps it continuous.
+    /// the breathing prompt, then speeds back up once it's done.
     func setFlutterRate(_ rate: CGFloat) {
+        externalRate = rate
+        applyRate()
+    }
+
+    private func setCharacterRate(_ rate: CGFloat) {
+        characterRate = rate
+        applyRate()
+    }
+
+    /// Changing a layer's `speed` alone would jump the animation's phase at
+    /// the moment of the change; capturing its current local time into
+    /// `timeOffset` first (the standard CALayer pause/resume recipe,
+    /// generalized to any rate) keeps it continuous.
+    private func applyRate() {
+        let rate = externalRate * characterRate * flapScale
         for wing in [leftWing, rightWing] {
             let pausedTime = wing.convertTime(CACurrentMediaTime(), from: nil)
             wing.speed = Float(rate)
@@ -170,32 +195,49 @@ final class ButterflyView: NSView {
         }
     }
 
-    /// A small continuous hovering orbit while parked next to a message, so
-    /// it reads as steadily still-flying in place rather than freezing —
-    /// more like a real insect holding position than a subtle idle wobble.
-    /// The orbit's keyframe path animates the *presentation* layer only
-    /// (the model position, i.e. `centerPosition`/`frame`, never changes),
-    /// so a subsequent flyPath reading `centerPosition` for its `from`
-    /// point still gets the true rest point. Path coordinates are in the
-    /// layer's own origin space (anchorPoint (0, 0)), so they're built
-    /// relative to the current frame origin, not the center.
-    func startHover() {
-        guard let layer else { return }
-        let origin = frame.origin
-        let radiusX: CGFloat = 5
-        let radiusY: CGFloat = 8
-        let segments = 32
-        let loopPath = CGMutablePath()
-        loopPath.move(to: CGPoint(x: origin.x, y: origin.y + radiusY))
-        for i in 1...segments {
-            let angle = (CGFloat(i) / CGFloat(segments)) * 2 * .pi
-            loopPath.addLine(to: CGPoint(x: origin.x + sin(angle) * radiusX, y: origin.y + cos(angle) * radiusY))
+    /// While resting: a relaxed beat, now and then a slow, held one.
+    private func startRestingRhythm() {
+        rhythmGeneration += 1
+        let generation = rhythmGeneration
+        setCharacterRate(reducesMotion ? 1 : 0.75)
+        guard !reducesMotion else { return }
+        func scheduleHeldBeat() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .random(in: 1.8...4.0)) { [weak self] in
+                guard let self, self.rhythmGeneration == generation else { return }
+                self.setCharacterRate(0.25)
+                DispatchQueue.main.asyncAfter(deadline: .now() + .random(in: 0.35...0.7)) { [weak self] in
+                    guard let self, self.rhythmGeneration == generation else { return }
+                    self.setCharacterRate(0.75)
+                    scheduleHeldBeat()
+                }
+            }
         }
-        loopPath.closeSubpath()
+        scheduleHeldBeat()
+    }
+
+    // MARK: Hovering
+
+    /// Holding position next to a message, so it reads as steadily still-
+    /// flying in place rather than freezing. The keyframe path animates the
+    /// *presentation* layer only (the model position, i.e. `centerPosition`/
+    /// `frame`, never changes), so a subsequent flyPath reading
+    /// `centerPosition` for its `from` point still gets the true rest point.
+    /// Path coordinates are in the layer's own origin space (anchorPoint
+    /// (0, 0)), so they're built relative to the current frame origin.
+    func startHover(style: HoverStyle = .circle, scale: CGFloat = 1, speed: Double = 1) {
+        guard let layer else { return }
+        let plan = HoverPlan.make(reducesMotion ? .bob : style, scale: reducesMotion ? scale * 0.5 : scale, speed: speed)
+        let origin = frame.origin
+        let path = CGMutablePath()
+        path.move(to: origin)
+        for offset in plan.offsets.dropFirst() {
+            path.addLine(to: CGPoint(x: origin.x + offset.x, y: origin.y + offset.y))
+        }
+        path.closeSubpath()
 
         let orbit = CAKeyframeAnimation(keyPath: "position")
-        orbit.path = loopPath
-        orbit.duration = 2.4
+        orbit.path = path
+        orbit.duration = plan.duration
         orbit.calculationMode = .paced
         orbit.repeatCount = .infinity
         layer.add(orbit, forKey: "hoverOrbit")
@@ -208,51 +250,45 @@ final class ButterflyView: NSView {
         sway.repeatCount = .infinity
         sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(sway, forKey: "hoverSway")
+        startRestingRhythm()
     }
 
     /// Stops the idle hover — call before starting a new flyPath, since
     /// flyPath's own tilt animation targets the same rotation.z component.
     func stopHover() {
+        rhythmGeneration += 1
         layer?.removeAnimation(forKey: "hoverOrbit")
         layer?.removeAnimation(forKey: "hoverSway")
+        setCharacterRate(1)
     }
 
+    // MARK: Flying
+
     /// Moves the view from `from` to `to` (both centers, in superview
-    /// coordinates) with easing and a perpendicular "wobble" so the path
-    /// feels alive rather than mechanical. Sets the final model position
-    /// immediately (via `centerPosition`, not `layer.position` — see its
-    /// doc comment) so there's no snap-back once the animation ends.
-    func flyPath(from: CGPoint, to: CGPoint, duration: CFTimeInterval, easeIn: Bool, completion: (() -> Void)?) {
+    /// coordinates) along a curved, eased path (see FlightPlan) with the
+    /// wings beating faster, a short glide partway, and a flare on landing.
+    /// Pass the same `style` and `seed` to fly it exactly the same way again.
+    /// Sets the final model position immediately (via `centerPosition`, not
+    /// `layer.position` — see its doc comment) so there's no snap-back once
+    /// the animation ends.
+    func flyPath(from: CGPoint, to: CGPoint, duration: CFTimeInterval, easeIn: Bool, style: FlightStyle? = nil, seed: UInt64? = nil, completion: (() -> Void)?) {
         guard let layer = layer else { return }
+        let calm = reducesMotion
+        let plan = FlightPlan.make(
+            from: from, to: to,
+            style: style ?? FlightStyle.allCases.randomElement()!,
+            seed: seed ?? UInt64.random(in: 1...UInt64.max),
+            arriving: !easeIn, calm: calm
+        )
 
         // The keyframe animation drives the layer's raw `position`, which
-        // is origin-space (anchorPoint (0, 0)), while `from`/`to`/the
-        // wobble math below are all expressed as centers — so every point
-        // in the path is offset by this constant to convert.
+        // is origin-space (anchorPoint (0, 0)), while the plan's points are
+        // centers — so every point is offset by this constant to convert.
         let halfSize = CGPoint(x: frame.width / 2, y: frame.height / 2)
-
-        let segments = 36
-        let wobbleAmplitude: CGFloat = 22
-        let tiltAmplitude: CGFloat = 0.2
-        let dx = to.x - from.x
-        let dy = to.y - from.y
-        let length = sqrt(dx * dx + dy * dy)
-        let perp = length > 0 ? CGPoint(x: -dy / length, y: dx / length) : .zero
-
         let cgPath = CGMutablePath()
-        cgPath.move(to: CGPoint(x: from.x - halfSize.x, y: from.y - halfSize.y))
-        var rotations: [NSNumber] = [0]
-        for i in 1...segments {
-            let t = CGFloat(i) / CGFloat(segments)
-            let eased = easeIn ? (t * t * t) : (1 - pow(1 - t, 3))
-            let baseX = from.x + dx * eased
-            let baseY = from.y + dy * eased
-            let envelope = 1 - abs(2 * t - 1)
-            let phase = sin(t * .pi * 3)
-            let wobble = phase * wobbleAmplitude * envelope
-            let point = CGPoint(x: baseX + perp.x * wobble, y: baseY + perp.y * wobble)
-            cgPath.addLine(to: CGPoint(x: point.x - halfSize.x, y: point.y - halfSize.y))
-            rotations.append(NSNumber(value: Double(phase * tiltAmplitude * envelope)))
+        for (index, step) in plan.steps.enumerated() {
+            let point = CGPoint(x: step.point.x - halfSize.x, y: step.point.y - halfSize.y)
+            if index == 0 { cgPath.move(to: point) } else { cgPath.addLine(to: point) }
         }
 
         centerPosition = to // final model value, set up front via the view's own frame API
@@ -266,13 +302,47 @@ final class ButterflyView: NSView {
         layer.add(anim, forKey: "flight")
 
         let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        tilt.values = rotations
+        tilt.values = plan.steps.map { NSNumber(value: Double($0.tilt)) }
         tilt.duration = duration
         tilt.calculationMode = .cubic
         tilt.fillMode = .forwards
         layer.add(tilt, forKey: "tilt")
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+        if !calm {
+            let depth = CAKeyframeAnimation(keyPath: "transform.scale")
+            depth.values = plan.steps.map { NSNumber(value: Double($0.scale)) }
+            depth.duration = duration
+            depth.calculationMode = .cubic
+            layer.add(depth, forKey: "depth")
+        }
+
+        // Wings: quick while flying, a short held glide partway, a flare
+        // just before landing.
+        rhythmGeneration += 1
+        let generation = rhythmGeneration
+        if calm {
+            setCharacterRate(1)
+        } else {
+            setCharacterRate(1.5)
+            let glideAt = duration * Double.random(in: 0.3...0.5)
+            DispatchQueue.main.asyncAfter(deadline: .now() + glideAt) { [weak self] in
+                guard let self, self.rhythmGeneration == generation else { return }
+                self.setCharacterRate(0.3)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    guard let self, self.rhythmGeneration == generation else { return }
+                    self.setCharacterRate(1.5)
+                }
+            }
+            if !easeIn {
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration * 0.8) { [weak self] in
+                    guard let self, self.rhythmGeneration == generation else { return }
+                    self.setCharacterRate(2.0)
+                }
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            if let self, self.rhythmGeneration == generation { self.setCharacterRate(1) }
             completion?()
         }
     }

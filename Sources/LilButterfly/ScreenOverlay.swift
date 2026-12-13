@@ -98,6 +98,7 @@ final class ScreenOverlay {
         onTapped: (() -> Void)? = nil,
         checkIn: CheckInContent? = nil,
         withCompanion: Bool = false,
+        littleOne: Bool? = nil,
         motion: RoamingMotion? = nil,
         recordsAnswer: Bool = true,
         celebrates: Bool = false
@@ -111,6 +112,17 @@ final class ScreenOverlay {
         let margin: CGFloat = 60
         let rest = motion?.rest ?? edge.restPoint(in: screenFrame, margin: margin, topSafeInset: topSafeInset)
         let off = edge.offscreenPoint(in: screenFrame, restX: rest.x, restY: rest.y, margin: margin)
+
+        // How this visit flies: kept in the returned motion, so it can be
+        // flown exactly the same way again.
+        let arrival = motion?.arrival ?? FlightStyle.allCases.randomElement()!
+        let arrivalSeed = motion?.arrivalSeed ?? UInt64.random(in: 1...UInt64.max)
+        let hover = motion?.hover ?? HoverStyle.allCases.randomElement()!
+        let exit = motion?.exit ?? FlightStyle.allCases.randomElement()!
+        let exitSeed = motion?.exitSeed ?? UInt64.random(in: 1...UInt64.max)
+        let littleArrivalSeed = motion?.littleArrivalSeed ?? UInt64.random(in: 1...UInt64.max)
+        let littleExitSeed = motion?.littleExitSeed ?? UInt64.random(in: 1...UInt64.max)
+        let wantsLittleOne = !withCompanion && (motion.map { $0.littleOneAssetIndex != nil } ?? (littleOne ?? (Double.random(in: 0..<1) < 0.25)))
 
         let butterfly = ButterflyView(center: off, pinnedAssetIndex: motion?.assetIndex ?? pinnedAssetIndex, displayWidth: displayWidth)
         host.addSubview(butterfly)
@@ -129,6 +141,22 @@ final class ScreenOverlay {
             let view = ButterflyView(center: companionOff, pinnedAssetIndex: motion?.companionAssetIndex, displayWidth: displayWidth * 0.85)
             host.addSubview(view)
             companion = view
+        }
+
+        // The little one: a small butterfly that follows the big one in,
+        // flits around it while it rests, and follows it out.
+        var little: ButterflyView?
+        var littleOff: CGPoint = .zero
+        var littleRest: CGPoint = .zero
+        if wantsLittleOne {
+            let lift = displayWidth * 0.8 + 8
+            let up: CGFloat = rest.y + lift < screenFrame.height - topSafeInset - 70 ? 1 : -1
+            littleRest = CGPoint(x: rest.x + 8, y: rest.y + up * lift)
+            littleOff = edge.offscreenPoint(in: screenFrame, restX: littleRest.x, restY: littleRest.y, margin: margin)
+            let view = ButterflyView(center: littleOff, pinnedAssetIndex: motion?.littleOneAssetIndex, displayWidth: max(displayWidth * 0.4, 16))
+            view.flapScale = 1.5
+            host.addSubview(view)
+            little = view
         }
 
         let choiceLabels: [String]
@@ -190,6 +218,7 @@ final class ScreenOverlay {
             updateObservers.forEach { NotificationCenter.default.removeObserver($0) }
             butterfly.stopHover()
             companion?.stopHover()
+            little?.stopHover()
             // Idempotent safety net: if the breathing style is closed
             // early (the corner x, mid-breath), this guarantees the
             // flutter rate it slowed down is always restored.
@@ -206,9 +235,16 @@ final class ScreenOverlay {
                 self.shieldWindow = nil
                 self.choiceWindows.removeAll()
                 bubble.removeFromSuperview()
-                butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.2, easeIn: true) {
+                butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.2, easeIn: true, style: exit, seed: exitSeed) {
                     butterfly.removeFromSuperview()
                     self.isBusy = false
+                }
+                if let little {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        little.flyPath(from: little.centerPosition, to: littleOff, duration: 1.2, easeIn: true, style: exit, seed: littleExitSeed) {
+                            little.removeFromSuperview()
+                        }
+                    }
                 }
                 if let companion {
                     companion.flyPath(from: companion.centerPosition, to: companionOff, duration: 1.2, easeIn: true) {
@@ -218,11 +254,21 @@ final class ScreenOverlay {
             }
         }
 
-        butterfly.flyPath(from: off, to: rest, duration: 1.4, easeIn: false) {
+        if let little {
+            // Starts a moment behind, so it reads as following.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                guard self.visitID == currentVisitID, !didLeave else { return }
+                little.flyPath(from: littleOff, to: littleRest, duration: 1.5, easeIn: false, style: arrival, seed: littleArrivalSeed) {
+                    guard self.visitID == currentVisitID, !didLeave else { return }
+                    little.startHover(style: .circle, scale: 0.9, speed: 1.8)
+                }
+            }
+        }
+        butterfly.flyPath(from: off, to: rest, duration: 1.4, easeIn: false, style: arrival, seed: arrivalSeed) {
             guard self.visitID == currentVisitID else { return }
             positionBubble(near: rest)
             butterfly.alphaValue = 1
-            butterfly.startHover()
+            butterfly.startHover(style: hover)
             bubble.fadeIn()
             if let companion {
                 companion.flyPath(from: companionOff, to: companionRest, duration: 1.6, easeIn: false) {
@@ -277,6 +323,10 @@ final class ScreenOverlay {
                 if !holdOpen { leaveNow() }
             }
         }
-        return RoamingMotion(edge: edge, rest: rest, assetIndex: butterfly.assetIndex, companionAssetIndex: companion?.assetIndex)
+        return RoamingMotion(
+            edge: edge, rest: rest, assetIndex: butterfly.assetIndex, companionAssetIndex: companion?.assetIndex,
+            arrival: arrival, arrivalSeed: arrivalSeed, hover: hover, exit: exit, exitSeed: exitSeed,
+            littleOneAssetIndex: little?.assetIndex, littleArrivalSeed: littleArrivalSeed, littleExitSeed: littleExitSeed
+        )
     }
 }
