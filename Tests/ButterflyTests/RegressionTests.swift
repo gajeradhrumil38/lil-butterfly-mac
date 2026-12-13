@@ -611,3 +611,29 @@ final class HoverHandoffTests: XCTestCase {
         XCTAssertTrue(butterfly.centerPosition.x.isFinite && butterfly.centerPosition.y.isFinite)
     }
 }
+
+final class FlightPaceTests: XCTestCase {
+    func testNoFlightRushesOrRollsTooFast() {
+        let from = CGPoint(x: -60, y: 300), to = CGPoint(x: 700, y: 420)
+        let length = hypot(to.x - from.x, to.y - from.y)
+        for style in FlightStyle.allCases {
+            for arriving in [true, false] {
+                for seed in UInt64(1)...40 {
+                    let plan = FlightPlan.make(from: from, to: to, style: style, seed: seed, arriving: arriving)
+                    let average = length / CGFloat(plan.steps.count - 1)
+                    var fastest: CGFloat = 0
+                    for pair in zip(plan.steps, plan.steps.dropFirst()) {
+                        fastest = max(fastest, hypot(pair.1.point.x - pair.0.point.x, pair.1.point.y - pair.0.point.y))
+                    }
+                    XCTAssertLessThan(fastest, average * 2.4, "\(style) \(arriving ? "in" : "out") seed \(seed)")
+                }
+            }
+        }
+    }
+
+    func testShortHopsNeverLoop() {
+        let short = FlightPlan.make(from: .zero, to: CGPoint(x: 200, y: 0), style: .loop, seed: 9, arriving: true)
+        let swoop = FlightPlan.make(from: .zero, to: CGPoint(x: 200, y: 0), style: .swoop, seed: 9, arriving: true)
+        XCTAssertEqual(short.steps, swoop.steps)
+    }
+}

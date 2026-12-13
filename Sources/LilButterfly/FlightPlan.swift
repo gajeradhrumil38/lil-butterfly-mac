@@ -57,20 +57,28 @@ struct FlightPlan {
 
         let side: CGFloat = Bool.random(using: &rng) ? 1 : -1
         let arc = length * CGFloat.random(in: 0.08...0.2, using: &rng) * (calm ? 0.35 : 1)
-        let loopRadius = CGFloat.random(in: 26...40, using: &rng)
-        let loopStart = CGFloat.random(in: 0.2...0.4, using: &rng)
-        let loopSpan: CGFloat = 0.28
+        // A loop is a roll in the air: wide and unhurried (a full turn takes
+        // two fifths of the flight), and only on flights long enough to
+        // carry it; a short hop just swoops.
+        let loopRadius = min(CGFloat.random(in: 34...46, using: &rng), length * 0.12)
+        let loopStart = CGFloat.random(in: 0.2...0.3, using: &rng)
+        let loopSpan: CGFloat = 0.45
         let phase = CGFloat.random(in: 0...(2 * .pi), using: &rng)
-        let style: FlightStyle = calm ? .glide : style
+        let style: FlightStyle = calm ? .glide : (style == .loop && length < 300 ? .swoop : style)
 
         func progress(_ t: CGFloat) -> CGFloat {
             if arriving {
-                if calm { return 1 - pow(1 - t, 3) }
-                let c1: CGFloat = 0.55 // a small overshoot, about two percent
-                let u = t - 1
-                return 1 + (c1 + 1) * u * u * u + c1 * u * u
+                // Eases in from the edge and glides to a stop: half a
+                // gentle slow-down, half a soft start, so it never bursts
+                // in. Then a small settle past the spot and back.
+                let smooth = t * t * (3 - 2 * t)
+                let base = 0.5 * (1 - pow(1 - t, 3)) + 0.5 * smooth
+                if calm || t < 0.7 { return base }
+                return base + 0.06 * sin(.pi * (t - 0.7) / 0.3)
             }
-            return pow(t, calm ? 2 : 2.2)
+            // Leaving: gather speed gently, never rush at the end.
+            let smooth = t * t * (3 - 2 * t)
+            return 0.5 * t * t + 0.5 * smooth
         }
 
         var points: [CGPoint] = []

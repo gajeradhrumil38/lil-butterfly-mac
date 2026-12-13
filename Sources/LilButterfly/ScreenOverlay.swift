@@ -235,13 +235,13 @@ final class ScreenOverlay {
                 self.shieldWindow = nil
                 self.choiceWindows.removeAll()
                 bubble.removeFromSuperview()
-                butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.2, easeIn: true, style: exit, seed: exitSeed) {
+                butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.9, easeIn: true, style: exit, seed: exitSeed) {
                     butterfly.removeFromSuperview()
                     self.isBusy = false
                 }
                 if let little {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                        little.flyPath(from: little.centerPosition, to: littleOff, duration: 1.2, easeIn: true, style: exit, seed: littleExitSeed) {
+                        little.flyPath(from: little.centerPosition, to: littleOff, duration: 1.9, easeIn: true, style: exit, seed: littleExitSeed) {
                             little.removeFromSuperview()
                         }
                     }
@@ -256,15 +256,15 @@ final class ScreenOverlay {
 
         if let little {
             // Starts a moment behind, so it reads as following.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 guard self.visitID == currentVisitID, !didLeave else { return }
-                little.flyPath(from: littleOff, to: littleRest, duration: 1.5, easeIn: false, style: arrival, seed: littleArrivalSeed) {
+                little.flyPath(from: littleOff, to: littleRest, duration: 2.1, easeIn: false, style: arrival, seed: littleArrivalSeed) {
                     guard self.visitID == currentVisitID, !didLeave else { return }
                     little.startHover(style: .circle, scale: 0.9, speed: 1.8)
                 }
             }
         }
-        butterfly.flyPath(from: off, to: rest, duration: 1.4, easeIn: false, style: arrival, seed: arrivalSeed) {
+        butterfly.flyPath(from: off, to: rest, duration: 2.0, easeIn: false, style: arrival, seed: arrivalSeed) {
             guard self.visitID == currentVisitID else { return }
             positionBubble(near: rest)
             butterfly.alphaValue = 1
