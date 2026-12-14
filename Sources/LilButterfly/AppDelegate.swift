@@ -148,9 +148,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             scheduleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in self?.attemptScheduledVisit() }
             return
         }
+        // Right after waking the Mac the overdue timer fires at once, which
+        // put a break reminder on top of the hello. Just woken, still
+        // locked or settling means: start a fresh interval instead.
+        guard isReadyToBeSeen, Date() >= settlingUntil,
+              Date().timeIntervalSince(lastWakeAt) > WakeGreeting.settleDelay + 15 else {
+            scheduleNext()
+            return
+        }
         _ = fireVisit()
         scheduleNext()
     }
+
+    private var lastWakeAt = Date.distantPast
 
     /// Shown once, in place of the usual random pool, on the very first
     /// visit after a fresh install — a proper introduction rather than
@@ -1116,13 +1126,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wakeID += 1
         let id = wakeID
         settlingUntil = .distantFuture
+        lastWakeAt = Date()
+        scheduleNext()   // a fresh interval: the hello comes first, never a reminder
         func current(_ self: AppDelegate) -> Bool { id == self.wakeID && self.wakeGreeting.asleepSince == nil }
 
         if wakeGreeting.shouldSmile(after: away) {
             whenReadyToBeSeen(wake: id) { [weak self] in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     guard let self, current(self), self.canSmile else { return }
-                    if self.showHello(away: away) { self.wakeGreeting.markSmiled() }
+                    if self.showHello(away: away) { self.wakeGreeting.markSmiled(); return }
+                    // Something was still on screen: try once more shortly.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        guard current(self), self.canSmile else { return }
+                        if self.showHello(away: away) { self.wakeGreeting.markSmiled() }
+                    }
                 }
             }
         }
