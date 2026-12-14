@@ -1,15 +1,17 @@
 import Foundation
 
-/// Decides what opening the lid or waking the Mac deserves: a quick smile
-/// right after unlocking, and, rarely, a "welcome back" card a little later.
+/// Decides what opening the lid or waking the Mac deserves: one short hello
+/// right after unlocking, and never a second one. After a short break it is
+/// a quick "Hi Founder"; after a long one the same single card is warmer
+/// ("happy to see you again"), shaped by the time of day and how long it was.
 struct WakeGreeting {
     /// The smile: after a short break, at most every 15 minutes.
     static let smileMinimumAway: TimeInterval = 2 * 60
     static let smileMinimumGap: TimeInterval = 15 * 60
-    /// The card: after a real break, at most every 3 hours.
-    static let minimumAway: TimeInterval = 30 * 60
-    static let minimumGap: TimeInterval = 3 * 60 * 60
-    /// Time back at the keyboard, after unlocking, before the card.
+    /// After this long away the hello becomes the warmer "happy to see you again".
+    static let longBreak: TimeInterval = 30 * 60
+    /// How long to let things settle after waking before the one quiet
+    /// background update check.
     static let settleDelay: TimeInterval = 45
 
     static let messages = [
@@ -24,7 +26,8 @@ struct WakeGreeting {
         var lines = messages
         switch hour {
         case 5..<12: lines += ["Good morning 🌅", "Morning. Water first? 💧"]
-        case 18..<24: lines += ["Good evening 🦋", "Evening. Take it easy tonight"]
+        case 17..<21: lines += ["Good evening 🦋", "Evening. Take it easy tonight"]
+        case 21..<24, 0..<5: lines += ["Late one tonight 🌙", "Still up? Be gentle with yourself 🦋"]
         default: break
         }
         if away >= 90 * 60 {
@@ -46,12 +49,29 @@ struct WakeGreeting {
         smilePool.filter { $0 != last }.randomElement()!
     }
 
+    /// The one hello for this wake: short and personal after a short break,
+    /// warm ("happy to see you again") after a long one. Never the same line
+    /// twice in a row.
+    static func hello(away: TimeInterval, hour: Int, last: String? = nil) -> String {
+        guard away >= longBreak else { return smile(last: last) }
+        let lines = returnPool + pool(away: away, hour: hour)
+        return lines.filter { $0 != last }.randomElement()!
+    }
+
+    static let returnPool = [
+        "Happy to see you again 🦋",
+        "Hi Founder, happy to see you again 🦋",
+        "Welcome back, Kavii 💛",
+        "Nanu Baby, welcome back 💛",
+        "Good to see you again, Founder ✨",
+        "Missed you, Kavii 🦋",
+    ]
+
     static func message(away: TimeInterval, now: Date = Date(), calendar: Calendar = .current) -> String {
         pool(away: away, hour: calendar.component(.hour, from: now)).randomElement()!
     }
 
     private(set) var asleepSince: Date?
-    private var lastGreeting: Date?
     private var lastSmile: Date?
 
     /// Lid, display and system sleep all report; the earliest one counts.
@@ -73,14 +93,6 @@ struct WakeGreeting {
     }
 
     mutating func markSmiled(at date: Date = Date()) { lastSmile = date }
-
-    func shouldGreet(after away: TimeInterval, at date: Date = Date()) -> Bool {
-        guard away >= Self.minimumAway else { return false }
-        guard let lastGreeting else { return true }
-        return date.timeIntervalSince(lastGreeting) >= Self.minimumGap
-    }
-
-    mutating func markGreeted(at date: Date = Date()) { lastGreeting = date }
 }
 
 /// Waits until the Mac is really ready to be looked at (screen on, not at the

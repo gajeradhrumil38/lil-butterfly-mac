@@ -241,7 +241,7 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(UpdateChecker.series(of: "1.2.7"), "1.2")
     }
 
-    func testWelcomeBackNeedsARealBreakAndIsNotRepeated() {
+    func testWakeIsCountedOnce() {
         var greeting = WakeGreeting()
         let start = Date()
         greeting.sleep(at: start)
@@ -249,11 +249,6 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(greeting.wake(at: start + 3600), 3600)
         XCTAssertNil(greeting.wake(at: start + 3601), "the second wake notification is ignored")
 
-        XCTAssertFalse(greeting.shouldGreet(after: 5 * 60, at: start + 3600))
-        XCTAssertTrue(greeting.shouldGreet(after: 3600, at: start + 3600))
-        greeting.markGreeted(at: start + 3600)
-        XCTAssertFalse(greeting.shouldGreet(after: 3600, at: start + 2 * 3600))
-        XCTAssertTrue(greeting.shouldGreet(after: 3600, at: start + 5 * 3600))
     }
 
     private func clock(day: Int, hour: Int) -> Date {
@@ -462,7 +457,7 @@ final class RegressionTests: XCTestCase {
         XCTAssertEqual(BubbleView.Reaction.forBirthday(style: .birthdayGift, label: "🎈"), .balloons)
     }
 
-    func testSmileComesOftenButTheWelcomeStaysRare() {
+    func testHelloNeedsABreakAndHasAGap() {
         var greeting = WakeGreeting()
         let start = Date()
         XCTAssertFalse(greeting.shouldSmile(after: 30, at: start), "a quick lid flick is not a break")
@@ -470,9 +465,6 @@ final class RegressionTests: XCTestCase {
         greeting.markSmiled(at: start)
         XCTAssertFalse(greeting.shouldSmile(after: 3 * 60, at: start + 10 * 60))
         XCTAssertTrue(greeting.shouldSmile(after: 3 * 60, at: start + 16 * 60))
-        // The card keeps its own, stricter rules.
-        XCTAssertFalse(greeting.shouldGreet(after: 10 * 60, at: start))
-        XCTAssertTrue(greeting.shouldGreet(after: 40 * 60, at: start))
     }
 
     func testWelcomeWordingFollowsTimeOfDayAndBreakLength() {
@@ -483,6 +475,21 @@ final class RegressionTests: XCTestCase {
         XCTAssertTrue(long.contains("Good evening 🦋"))
         XCTAssertTrue(long.contains("Back after 3 hours — water first?"))
         XCTAssertFalse(WakeGreeting.pool(away: 40 * 60, hour: 14).contains("Good morning 🌅"))
+    }
+
+    func testOneHelloPerWakeWarmerAfterALongBreak() {
+        for _ in 0..<100 {
+            XCTAssertTrue(WakeGreeting.smilePool.contains(WakeGreeting.hello(away: 5 * 60, hour: 10)))
+            let long = WakeGreeting.hello(away: 2 * 3600, hour: 10)
+            XCTAssertFalse(WakeGreeting.smilePool.contains(long))
+        }
+        XCTAssertTrue(WakeGreeting.returnPool.contains("Hi Founder, happy to see you again 🦋"))
+        var last: String?
+        for _ in 0..<100 {
+            let next = WakeGreeting.hello(away: 2 * 3600, hour: 20, last: last)
+            XCTAssertNotEqual(next, last)
+            last = next
+        }
     }
 
     func testWakeWaitsUntilTheMacIsReadyAndGivesUpWhenSlept() {
@@ -635,5 +642,14 @@ final class FlightPaceTests: XCTestCase {
         let short = FlightPlan.make(from: .zero, to: CGPoint(x: 200, y: 0), style: .loop, seed: 9, arriving: true)
         let swoop = FlightPlan.make(from: .zero, to: CGPoint(x: 200, y: 0), style: .swoop, seed: 9, arriving: true)
         XCTAssertEqual(short.steps, swoop.steps)
+    }
+}
+
+final class LateNightGreetingTests: XCTestCase {
+    func testNoGoodEveningAtNight() {
+        for hour in [21, 22, 23, 0, 3] {
+            XCTAssertFalse(WakeGreeting.pool(away: 3600, hour: hour).contains { $0.contains("evening") || $0.contains("Evening") }, "hour \(hour)")
+        }
+        XCTAssertTrue(WakeGreeting.pool(away: 3600, hour: 18).contains("Good evening 🦋"))
     }
 }

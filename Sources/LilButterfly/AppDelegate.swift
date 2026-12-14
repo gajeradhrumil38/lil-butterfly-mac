@@ -472,7 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         birthdayItem.submenu = birthdayMenu
         testMenu.addItem(birthdayItem)
         addItem(to: testMenu, title: "Update Card Preview", action: #selector(testUpdateCardTapped), symbol: "arrow.down.circle")
-        addItem(to: testMenu, title: "Welcome Back Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
+        addItem(to: testMenu, title: "Hello After a Long Break Preview", action: #selector(testWelcomeBackTapped), symbol: "sunrise")
         testMenu.addItem(.separator())
         let checkInTestMenu = NSMenu(title: "Interactive Check-In")
         checkInTestMenu.minimumWidth = 240
@@ -770,7 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let kind = (sender.representedObject as? String).flatMap(BirthdayReminder.Kind.init(rawValue:))
         _ = showBirthday(kind: kind ?? .countdown, scheduled: false)
     }
-    @objc private func testWelcomeBackTapped() { showWelcomeBack() }
+    @objc private func testWelcomeBackTapped() { showHello(away: 3 * 3600) }
     @objc private func checkForUpdatesTapped() { checkForUpdates(showResult: true) }
     @objc private func updateTapped() {
         guard let latestRelease else { return }
@@ -1122,7 +1122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             whenReadyToBeSeen(wake: id) { [weak self] in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                     guard let self, current(self), self.canSmile else { return }
-                    if self.showSmile() { self.wakeGreeting.markSmiled() }
+                    if self.showHello(away: away) { self.wakeGreeting.markSmiled() }
                 }
             }
         }
@@ -1130,11 +1130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + WakeGreeting.settleDelay) {
                 guard let self, current(self) else { return }
                 self.settlingUntil = .distantPast
-                self.checkForUpdates(showResult: false) { [weak self] updateShown in
-                    guard let self, !updateShown, self.isGoodMomentToInterrupt,
-                          self.wakeGreeting.shouldGreet(after: away) else { return }
-                    if self.showWelcomeBack(away: away) { self.wakeGreeting.markGreeted() }
-                }
+                // Only the quiet background update check now: the hello
+                // above is the one and only greeting for this wake.
+                self.checkForUpdates(showResult: false)
             }
         }
     }
@@ -1147,13 +1145,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             && (!config.suppressDuringMeetings || (!MeetingDetector.isMeetingAppActive && !meetingCalendar.isVideoMeetingActive()))
     }
 
-    /// A quick "Hi 🦋", gone in a few seconds. Not kept for Show Last Again,
-    /// so it never replaces a real message there.
+    /// The one hello for a wake, gone in a few seconds. Not kept for Show
+    /// Last Again, so it never replaces a real message there.
     @discardableResult
-    private func showSmile() -> Bool {
+    private func showHello(away: TimeInterval) -> Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
         var visit = LastVisit(
-            message: WakeGreeting.smile(last: lastSmileText),
-            restingSeconds: 3,
+            message: WakeGreeting.hello(away: away, hour: hour, last: lastSmileText),
+            restingSeconds: away >= WakeGreeting.longBreak ? 4 : 3,
             displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
         )
         lastSmileText = visit.message
@@ -1161,18 +1160,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var lastSmileText: String?
-
-    @discardableResult
-    private func showWelcomeBack(away: TimeInterval = 3 * 3600) -> Bool {
-        var visit = LastVisit(
-            message: WakeGreeting.message(away: away),
-            restingSeconds: 4,
-            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex)
-        )
-        guard dispatch(&visit) else { return false }
-        lastVisit = visit
-        return true
-    }
 
     @objc private func togglePauseTapped() {
         let wasPaused = config.paused
