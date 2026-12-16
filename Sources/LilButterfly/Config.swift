@@ -33,6 +33,7 @@ struct Config: Codable {
     var pinnedAssetIndex: Int?  // nil = random each visit
     var customIntervalSeconds: Double?  // nil = use minMinutes...maxMinutes; set by the menu's interval slider
     var suppressDuringMeetings: Bool
+    var elevenElevenEnabled: Bool
     var meetingReminderEnabled: Bool
     var meetingReminderMinutes: Int
     var hasStarted: Bool
@@ -229,6 +230,7 @@ struct Config: Codable {
             pinnedAssetIndex: nil,
             customIntervalSeconds: nil,
             suppressDuringMeetings: true,
+            elevenElevenEnabled: true,
             meetingReminderEnabled: false,
             meetingReminderMinutes: 15,
             hasStarted: false,
@@ -362,7 +364,7 @@ extension Config {
     private enum CodingKeys: String, CodingKey {
         case minMinutes, maxMinutes, quietHoursEnabled, quietHoursStart, quietHoursEnd
         case paused, messages, mode, dockEdge, pinnedAssetIndex, customIntervalSeconds
-        case suppressDuringMeetings, meetingReminderEnabled, meetingReminderMinutes
+        case suppressDuringMeetings, elevenElevenEnabled, meetingReminderEnabled, meetingReminderMinutes
         case hasStarted, dockPositionFraction, butterflySizeIndex, restingSeconds
         case morningMessages, middayMessages, afternoonMessages, eveningMessages
         case lateNightMessages, sleepMessages, lastCompanionVisitDate, quietOverride
@@ -390,6 +392,7 @@ extension Config {
             pinnedAssetIndex: try c.decodeIfPresent(Int.self, forKey: .pinnedAssetIndex),
             customIntervalSeconds: try c.decodeIfPresent(Double.self, forKey: .customIntervalSeconds),
             suppressDuringMeetings: try c.decodeIfPresent(Bool.self, forKey: .suppressDuringMeetings) ?? true,
+            elevenElevenEnabled: try c.decodeIfPresent(Bool.self, forKey: .elevenElevenEnabled) ?? true,
             meetingReminderEnabled: try c.decodeIfPresent(Bool.self, forKey: .meetingReminderEnabled) ?? false,
             meetingReminderMinutes: try c.decodeIfPresent(Int.self, forKey: .meetingReminderMinutes) ?? 15,
             hasStarted: try c.decodeIfPresent(Bool.self, forKey: .hasStarted) ?? false,

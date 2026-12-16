@@ -135,7 +135,7 @@ final class BubbleView: NSView {
         }
         // An illustration takes a column on the left; the text shifts right
         // by its width plus a gap instead of the card just getting taller.
-        let illustrationColumn: CGFloat = kind == nil ? 0 : Self.illustrationSize + Self.illustrationGap
+        let illustrationColumn: CGFloat = kind.map { $0.size.width + Self.illustrationGap } ?? 0
         // 14pt left inset + 26pt on the right to clear the close (✕) button
         // that sits in the top-right corner (see closeTargetFrame above).
         let horizontalPadding: CGFloat = 40 + illustrationColumn
@@ -201,7 +201,7 @@ final class BubbleView: NSView {
         label.frame = textBox
         placeText(message)
         if let kind {
-            let art = IllustrationView(kind: kind, size: CGSize(width: Self.illustrationSize, height: Self.illustrationSize))
+            let art = IllustrationView(kind: kind, size: kind.size)
             art.setFrameOrigin(CGPoint(x: 14, y: contentY + (contentHeight - Self.illustrationSize) / 2))
             addSubview(art)
             illustrationView = art
@@ -577,6 +577,12 @@ final class BubbleView: NSView {
             default: return nil
             }
         }
+    }
+
+    /// The 11:11 writing gathers into a point of light for the butterfly.
+    func gatherWish(done: @escaping () -> Void) {
+        guard let illustrationView else { return done() }
+        illustrationView.gatherWish(done: done)
     }
 
     private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

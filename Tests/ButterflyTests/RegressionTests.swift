@@ -381,14 +381,14 @@ final class RegressionTests: XCTestCase {
         var pacer = BirthdayPacer()
         let roll: () -> TimeInterval = { 100 }
         // Away: nothing counts, however long.
-        for _ in 0..<50 { XCTAssertFalse(pacer.tick(now: now, present: false, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll)) }
+        for _ in 0..<50 { XCTAssertFalse(pacer.tick(now: now, present: false, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll)) }
         // Present: due once 100 s of presence has passed (4th tick of 30 s).
-        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
-        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
-        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
-        XCTAssertTrue(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll))
+        XCTAssertTrue(pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll))
         // Already shown today: never again.
-        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: true, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: now, calendar: calendar, rollThreshold: roll))
         // Next day starts over.
         // Saved and restored, progress included.
         let restored = try? JSONDecoder().decode(BirthdayPacer.self, from: JSONEncoder().encode(pacer))
@@ -396,10 +396,10 @@ final class RegressionTests: XCTestCase {
         // On the birthday itself two minutes is enough, whatever was rolled.
         var big = BirthdayPacer()
         let huge: () -> TimeInterval = { 3000 }
-        for _ in 0..<3 { XCTAssertFalse(big.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, onTheDay: true, calendar: calendar, rollThreshold: huge)) }
-        XCTAssertTrue(big.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, onTheDay: true, calendar: calendar, rollThreshold: huge))
+        for _ in 0..<3 { XCTAssertFalse(big.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, onTheDay: true, calendar: calendar, rollThreshold: huge)) }
+        XCTAssertTrue(big.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, onTheDay: true, calendar: calendar, rollThreshold: huge))
         let tomorrow = now.addingTimeInterval(86400)
-        XCTAssertFalse(pacer.tick(now: tomorrow, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar, rollThreshold: roll))
+        XCTAssertFalse(pacer.tick(now: tomorrow, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar, rollThreshold: roll))
     }
 
     func testTwentyBirthdayLinesAllDifferentAndRoundRobin() {
@@ -526,13 +526,13 @@ final class RegressionTests: XCTestCase {
 }
 
 final class BirthdayPacerRangeTests: XCTestCase {
-    func testAnyDayWithTwentyMinutesAtTheScreenGetsTheReminder() {
+    func testAnyDayWithThreeMinutesAtTheScreenGetsTheReminder() {
         let calendar = Calendar(identifier: .gregorian)
         let now = Date()
         for _ in 0..<500 {
             var pacer = BirthdayPacer()
             var shown = false
-            for _ in 0..<41 { shown = pacer.tick(now: now, present: true, elapsed: 30, alreadyShownToday: false, calendar: calendar) || shown }
+            for _ in 0..<6 { shown = pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: nil, calendar: calendar) || shown }
             XCTAssertTrue(shown)
         }
     }
@@ -651,5 +651,43 @@ final class LateNightGreetingTests: XCTestCase {
             XCTAssertFalse(WakeGreeting.pool(away: 3600, hour: hour).contains { $0.contains("evening") || $0.contains("Evening") }, "hour \(hour)")
         }
         XCTAssertTrue(WakeGreeting.pool(away: 3600, hour: 18).contains("Good evening 🦋"))
+    }
+}
+
+final class BirthdayOnceADayTests: XCTestCase {
+    func testMidnightDoesNotAllowASecondCard() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+        }
+        func due(_ now: Date, shown: Date) -> Bool {
+            var pacer = BirthdayPacer()
+            return (0..<6).reduce(false) { found, _ in
+                pacer.tick(now: now, present: true, elapsed: 30, lastShownAt: shown, calendar: calendar) || found
+            }
+        }
+        XCTAssertFalse(due(at(16, 0, 4), shown: at(15, 23, 57)))   // the double seen for real
+        XCTAssertFalse(due(at(16, 5, 1), shown: at(16, 4, 55)))    // across 5 AM
+        XCTAssertFalse(due(at(16, 23), shown: at(16, 9)))          // same day
+        XCTAssertTrue(due(at(16, 9), shown: at(15, 23, 57)))       // next morning
+    }
+}
+
+final class ElevenElevenTests: XCTestCase {
+    func testOfferedOnlyInItsMinuteOnceAndNeverRolledAtRandom() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ hour: Int, _ minute: Int, _ second: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: hour, minute: minute, second: second))!
+        }
+        XCTAssertTrue(ElevenEleven.isDue(now: at(11, 11), lastShown: nil, calendar: calendar))
+        XCTAssertTrue(ElevenEleven.isDue(now: at(23, 11, 59), lastShown: at(11, 11), calendar: calendar))
+        XCTAssertFalse(ElevenEleven.isDue(now: at(11, 11, 30), lastShown: at(11, 11), calendar: calendar))
+        XCTAssertFalse(ElevenEleven.isDue(now: at(11, 12), lastShown: nil, calendar: calendar))
+        XCTAssertTrue(ElevenEleven.isClose(at(11, 9), calendar: calendar))
+        XCTAssertFalse(ElevenEleven.isClose(at(11, 8), calendar: calendar))
+        XCTAssertFalse(ElevenEleven.isClose(at(11, 12), calendar: calendar))
+        for _ in 0..<300 { XCTAssertNotEqual(CheckInContent.random().style, .elevenEleven) }
     }
 }

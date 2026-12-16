@@ -15,6 +15,7 @@ enum CheckInStyle: String, CaseIterable {
     case blinkBreak
     case birthdayWish
     case birthdayGift
+    case elevenEleven
 
     var displayName: String {
         switch self {
@@ -29,10 +30,14 @@ enum CheckInStyle: String, CaseIterable {
         case .blinkBreak: return "Blink Break"
         case .birthdayWish: return "Birthday Wish"
         case .birthdayGift: return "Birthday Gift"
+        case .elevenEleven: return "11:11 Wish"
         }
     }
 
     var isBirthday: Bool { self == .birthdayWish || self == .birthdayGift }
+
+    /// Cards with their own timetable, never part of the random roll.
+    var isScheduled: Bool { isBirthday || self == .elevenEleven }
 
     /// True for the styles that ask nothing of the user at all — no chip,
     /// no drag, nothing to pick. They still reserve BubbleView's one
@@ -106,13 +111,13 @@ struct CheckInContent {
         case .breatheWithMe: return Self.breathingClosingLines + [Self.breatheInLine, Self.breatheOutLine]
         case .eyeRestReset: return Self.eyeRestClosingLines + Self.eyeRestCountdownPhrases.map { "\($0) \(Self.eyeRestSeconds)" }
         case .blinkBreak: return Self.blinkBreakClosingLines + ["Blink slowly with me…"]
-        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift: return choices.flatMap(\.replies)
+        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift, .elevenEleven: return choices.flatMap(\.replies)
         }
     }
 
     static func random() -> CheckInContent {
         // Birthday cards come from the birthday reminder, never this roll.
-        make(style: CheckInStyle.allCases.filter { !$0.isBirthday }.randomElement()!)
+        make(style: CheckInStyle.allCases.filter { !$0.isScheduled }.randomElement()!)
     }
 
     static func make(style: CheckInStyle) -> CheckInContent {
@@ -128,6 +133,7 @@ struct CheckInContent {
         case .blinkBreak: return blinkBreak()
         case .birthdayWish: return birthdayWish()
         case .birthdayGift: return birthdayGift()
+        case .elevenEleven: return elevenEleven()
         }
     }
 
@@ -319,6 +325,12 @@ struct CheckInContent {
             CheckInChoice(label: "🎁", replies: [lead + "A little sparkle, just for you ✨"]),
             CheckInChoice(label: "🎈", replies: [lead + "Up, up and away 🎈"]),
             CheckInChoice(label: "🍰", replies: [lead + "Extra sprinkles on yours 🍰"]),
+        ])
+    }
+
+    static func elevenEleven() -> CheckInContent {
+        CheckInContent(style: .elevenEleven, question: "make a wish", choices: [
+            CheckInChoice(label: "Made one", replies: ["keeping it safe", "it's on its way", "not telling anyone"]),
         ])
     }
 

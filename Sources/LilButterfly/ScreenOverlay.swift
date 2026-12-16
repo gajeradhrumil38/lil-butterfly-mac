@@ -235,7 +235,9 @@ final class ScreenOverlay {
                 self.shieldWindow = nil
                 self.choiceWindows.removeAll()
                 bubble.removeFromSuperview()
-                butterfly.flyPath(from: butterfly.centerPosition, to: off, duration: 1.9, easeIn: true, style: exit, seed: exitSeed) {
+                // With a wish aboard it goes up and off the top.
+                let goal = butterfly.carriesWish ? CGPoint(x: butterfly.centerPosition.x, y: self.screenFrame.height + 40) : off
+                butterfly.flyPath(from: butterfly.centerPosition, to: goal, duration: 1.9, easeIn: true, style: exit, seed: exitSeed) {
                     butterfly.removeFromSuperview()
                     self.isBusy = false
                 }

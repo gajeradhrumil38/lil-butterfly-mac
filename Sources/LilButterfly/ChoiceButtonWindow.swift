@@ -86,7 +86,7 @@ final class ChoiceButtonWindow: NSPanel {
     // simply unreachable in practice for them.
     static func style(for checkInStyle: CheckInStyle) -> Style {
         switch checkInStyle {
-        case .smilePrompt, .gratitudeTap, .pickAWord: return .textChip
+        case .smilePrompt, .gratitudeTap, .pickAWord, .elevenEleven: return .textChip
         case .birthdayWish: return .accentCapsule
         case .moodPicker, .favoriteColor, .energySlider, .breatheWithMe, .eyeRestReset, .blinkBreak, .birthdayGift: return .plainChip
         }
@@ -94,7 +94,7 @@ final class ChoiceButtonWindow: NSPanel {
 
     static func feedback(for checkInStyle: CheckInStyle) -> Feedback {
         switch checkInStyle {
-        case .smilePrompt, .gratitudeTap, .pickAWord: return .selectedChip
+        case .smilePrompt, .gratitudeTap, .pickAWord, .elevenEleven: return .selectedChip
         case .birthdayWish: return .press
         case .moodPicker, .favoriteColor, .energySlider, .breatheWithMe, .eyeRestReset, .blinkBreak, .birthdayGift: return .scale
         }

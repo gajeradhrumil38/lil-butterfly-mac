@@ -156,6 +156,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             scheduleNext()
             return
         }
+        // 11:11 is one of the reminders: a random one due just before it
+        // steps aside rather than covering it.
+        if config.elevenElevenEnabled, ElevenEleven.isClose(Date()) {
+            scheduleNext()
+            return
+        }
         _ = fireVisit()
         scheduleNext()
     }
@@ -335,12 +341,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let birthdayTick: TimeInterval = 30
 
     /// Checks every 30 s, but only counts the time someone is really at the
-    /// screen: display awake, unlocked, recent keyboard or mouse, not
+    /// screen: display awake, unlocked, input in the last 3 minutes, not
     /// paused, not quiet hours, not in a meeting. Each day it picks a
-    /// random amount of such time (1 to 20 minutes, saved across restarts) and shows the
+    /// random amount of such time (1 to 3 minutes, saved across restarts) and shows the
     /// reminder when it is used up — so it lands at an unpredictable moment
     /// of an actual working session, never while the Mac sits idle or just
-    /// woke, and never twice in a day.
+    /// woke, and never twice in a day
+    /// (a day starting at 5 AM, see `BirthdayPacer`).
     private func startBirthdayWatcher() {
         birthdayTimer?.invalidate()
         let timer = Timer.scheduledTimer(withTimeInterval: Self.birthdayTick, repeats: true) { [weak self] _ in self?.birthdayTick() }
@@ -350,9 +357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func birthdayTick() {
         let now = Date()
-        let present = Date() >= settlingUntil && isGoodMomentToInterrupt
-        let shownToday = birthdayLastShown.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
-        let due = birthdayPacer.tick(now: now, present: present, elapsed: Self.birthdayTick, alreadyShownToday: shownToday,
+        if offerElevenEleven(now: now) { return }
+        let present = now >= settlingUntil && canSmile
+            && activityTracker.idleSeconds < BirthdayPacer.presentIdleLimit
+        let due = birthdayPacer.tick(now: now, present: present, elapsed: Self.birthdayTick, lastShownAt: birthdayLastShown,
                                      onTheDay: BirthdayReminder.daysUntil(from: now) == 0)
         if present { birthdayPacer.save() }
         guard due else { return }
@@ -363,6 +371,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               now.timeIntervalSince(lastCardShownAt) > 120,
               nextFireDate.map({ $0.timeIntervalSince(now) > 150 }) ?? true else { return }
         showBirthday(kind: nil, scheduled: true)
+    }
+
+    private var elevenElevenLastShown: Date?
+
+    /// Counts as one of the random reminders: the random timer starts over.
+    private func offerElevenEleven(now: Date) -> Bool {
+        guard config.elevenElevenEnabled, ElevenEleven.isDue(now: now, lastShown: elevenElevenLastShown),
+              now >= settlingUntil, canSmile, activityTracker.idleSeconds < BirthdayPacer.presentIdleLimit,
+              !anyVisitInProgress else { return false }
+        let content = CheckInContent.elevenEleven()
+        var visit = LastVisit(
+            message: content.question, checkIn: content.settled(),
+            restingSeconds: max(config.restingSeconds, content.style.minimumRestingSeconds),
+            displayWidth: ButterflySize.width(forIndex: config.butterflySizeIndex))
+        guard dispatch(&visit) else { return false }
+        lastVisit = visit
+        elevenElevenLastShown = now
+        scheduleNext()
+        return true
     }
 
     private var anyVisitInProgress: Bool {
@@ -639,6 +666,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             symbol: "video.slash",
             isOn: config.suppressDuringMeetings,
             action: #selector(meetingSuppressionSwitchChanged(_:))
+        )
+        addToggle(
+            to: menu,
+            title: "11:11 Wish",
+            detail: "Morning and night",
+            symbol: "sparkle",
+            isOn: config.elevenElevenEnabled,
+            action: #selector(elevenElevenSwitchChanged(_:))
         )
         addToggle(
             to: menu,
@@ -1206,6 +1241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func meetingSuppressionSwitchChanged(_ sender: NSSwitch) {
         config.suppressDuringMeetings = sender.state == .on
+        ConfigStore.save(config)
+    }
+
+    @objc private func elevenElevenSwitchChanged(_ sender: NSSwitch) {
+        config.elevenElevenEnabled = sender.state == .on
         ConfigStore.save(config)
     }
 

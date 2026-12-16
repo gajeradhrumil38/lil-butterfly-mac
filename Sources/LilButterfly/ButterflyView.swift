@@ -162,6 +162,32 @@ final class ButterflyView: NSView {
     /// (`flapScale`, higher for the little one).
     private var externalRate: CGFloat = 1
     private var characterRate: CGFloat = 1
+    /// Set once it has picked up an 11:11 wish: it then leaves upwards.
+    private(set) var carriesWish = false
+
+    func carryWish() {
+        carriesWish = true
+        let wish = CALayer()
+        wish.frame = CGRect(x: bounds.midX - 3, y: 0, width: 6, height: 6)
+        wish.cornerRadius = 3
+        wish.backgroundColor = NSColor(calibratedRed: 1, green: 0.83, blue: 0.55, alpha: 1).cgColor
+        wish.shadowColor = wish.backgroundColor
+        wish.shadowOpacity = 0.8
+        wish.shadowRadius = 4
+        wish.shadowOffset = .zero
+        layer?.addSublayer(wish)
+        let breathe = CABasicAnimation(keyPath: "opacity")
+        breathe.fromValue = 0
+        breathe.toValue = 1
+        breathe.duration = 0.4
+        wish.add(breathe, forKey: "arrive")
+        // A docked butterfly stays on screen, so the wish does not stay on it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            wish.removeFromSuperlayer()
+            self?.carriesWish = false
+        }
+    }
+
     var flapScale: CGFloat = 1 { didSet { applyRate() } }
     private var rhythmGeneration = 0
 

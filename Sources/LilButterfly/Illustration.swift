@@ -19,6 +19,10 @@ enum IllustrationKind {
     case heart
     /// A small birthday cake with a flickering candle.
     case cake
+    /// "11:11" written stroke by stroke, with one star passing by.
+    case elevenEleven
+
+    var size: CGSize { CGSize(width: self == .elevenEleven ? 58 : 30, height: 30) }
 
     /// Picks an illustration for a plain message from its wording.
     /// Check-in cards decide for themselves (most already animate in
@@ -27,6 +31,7 @@ enum IllustrationKind {
     static func resolve(message: String, checkInStyle: CheckInStyle?) -> IllustrationKind? {
         if let checkInStyle {
             if checkInStyle.isBirthday { return .cake }
+            if checkInStyle == .elevenEleven { return .elevenEleven }
             return checkInStyle == .eyeRestReset ? .eyesLookingFar : nil
         }
         let text = message.lowercased()
@@ -61,6 +66,7 @@ final class IllustrationView: NSView {
         case .moon: buildMoon()
         case .heart: buildHeart()
         case .cake: buildCake()
+        case .elevenEleven: buildElevenEleven()
         }
     }
 
@@ -98,6 +104,123 @@ final class IllustrationView: NSView {
         tilt.fillMode = .backwards
         root.add(tilt, forKey: "entranceTilt")
         root.opacity = 1
+        if kind == .elevenEleven { writeElevenEleven(delay: delay) }
+    }
+
+    // MARK: - 11:11
+
+    private var inkLayers: [CAShapeLayer] = []
+    private static let ink = NSColor(calibratedRed: 1, green: 0.83, blue: 0.55, alpha: 1).cgColor
+
+    /// Thin, slightly uneven strokes written at an unhurried, uneven pace —
+    /// like a pen, not a font.
+    private func buildElevenEleven() {
+        func stroke(_ points: [CGPoint], width: CGFloat = 1.8) -> CAShapeLayer {
+            let path = CGMutablePath()
+            path.addLines(between: points)
+            let line = CAShapeLayer()
+            line.frame = bounds
+            line.path = path
+            line.strokeColor = Self.ink
+            line.fillColor = nil
+            line.lineWidth = width
+            line.lineCap = .round
+            line.lineJoin = .round
+            root.addSublayer(line)
+            return line
+        }
+        func one(_ x: CGFloat, lean: CGFloat, top: CGFloat) -> CAShapeLayer {
+            stroke([CGPoint(x: x - 4, y: top - 4), CGPoint(x: x + lean, y: top), CGPoint(x: x - lean, y: 6)])
+        }
+        func dot(_ y: CGFloat) -> CAShapeLayer {
+            stroke([CGPoint(x: 29, y: y), CGPoint(x: 29.3, y: y + 0.2)], width: 2.6)
+        }
+        inkLayers = [one(8, lean: 0.6, top: 24), one(20, lean: 1, top: 23), dot(18), dot(11),
+                     one(40, lean: 0.4, top: 23.5), one(52, lean: 0.9, top: 24.5)]
+    }
+
+    private func writeElevenEleven(delay: TimeInterval) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        var start = CACurrentMediaTime() + delay + 0.25
+        for (line, pace) in zip(inkLayers, [0.34, 0.3, 0.08, 0.08, 0.36, 0.31]) {
+            let write = CABasicAnimation(keyPath: "strokeEnd")
+            write.fromValue = 0
+            write.toValue = 1
+            write.duration = pace
+            write.beginTime = start
+            write.fillMode = .backwards
+            write.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            line.add(write, forKey: "write")
+            // A dot with no length still paints its round cap: keep it
+            // hidden until the pen gets there.
+            let appear = CABasicAnimation(keyPath: "opacity")
+            appear.fromValue = 0
+            appear.toValue = 0
+            appear.duration = start - CACurrentMediaTime()
+            appear.fillMode = .backwards
+            line.add(appear, forKey: "waitForPen")
+            start += pace + 0.1
+        }
+
+        // One small star, one pass, over the top of the card.
+        let star = CAShapeLayer()
+        let spark = CGMutablePath()
+        spark.move(to: CGPoint(x: 0, y: 4))
+        for point in [CGPoint(x: 4, y: 0), CGPoint(x: 0, y: -4), CGPoint(x: -4, y: 0), CGPoint(x: 0, y: 4)] {
+            spark.addQuadCurve(to: point, control: .zero)
+        }
+        star.path = spark
+        star.fillColor = Self.ink
+        star.opacity = 0
+        root.addSublayer(star)
+        let route = CGMutablePath()
+        route.move(to: CGPoint(x: -6, y: 30))
+        route.addCurve(to: CGPoint(x: 190, y: 27), control1: CGPoint(x: 40, y: 50), control2: CGPoint(x: 120, y: 44))
+        let pass = CAKeyframeAnimation(keyPath: "position")
+        pass.path = route
+        pass.calculationMode = .paced
+        let glow = CAKeyframeAnimation(keyPath: "opacity")
+        glow.values = [0, 1, 0.8, 0]
+        glow.keyTimes = [0, 0.12, 0.7, 1]
+        let flight = CAAnimationGroup()
+        flight.animations = [pass, glow]
+        flight.duration = 1.7
+        flight.beginTime = start + 0.2
+        flight.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.5, 1)
+        star.add(flight, forKey: "pass")
+    }
+
+    /// The writing folds into one small point of light, then `done`.
+    func gatherWish(done: @escaping () -> Void) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return done() }
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(done)
+        for line in inkLayers {
+            let fold = CABasicAnimation(keyPath: "transform")
+            fold.toValue = CATransform3DMakeScale(0.05, 0.05, 1)
+            let dim = CABasicAnimation(keyPath: "opacity")
+            dim.toValue = 0
+            let group = CAAnimationGroup()
+            group.animations = [fold, dim]
+            group.duration = 0.7
+            group.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            group.fillMode = .forwards
+            group.isRemovedOnCompletion = false
+            line.add(group, forKey: "fold")
+        }
+        let point = CAShapeLayer()
+        point.path = CGPath(ellipseIn: CGRect(x: -2.5, y: -2.5, width: 5, height: 5), transform: nil)
+        point.fillColor = Self.ink
+        point.position = middle
+        root.addSublayer(point)
+        let rise = CAKeyframeAnimation(keyPath: "opacity")
+        rise.values = [0, 0, 1, 0]
+        rise.keyTimes = [0, 0.4, 0.75, 1]
+        rise.duration = 1.1
+        point.opacity = 0
+        point.add(rise, forKey: "point")
+        CATransaction.commit()
     }
 
     // MARK: - Eyes

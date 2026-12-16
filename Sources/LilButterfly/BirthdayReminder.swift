@@ -126,20 +126,33 @@ struct BirthdayPacer: Codable, Equatable {
     private var threshold: TimeInterval = 0
 
     static let onTheDaySeconds: TimeInterval = 120
+    /// A new day starts at 5 AM: midnight in the middle of a late session
+    /// used to allow a second card minutes after the first.
+    static let dayStartHour = 5
+    /// And never two cards closer than this, even across 5 AM.
+    static let minimumGap: TimeInterval = 8 * 60 * 60
+    /// Reading or watching counts: no input for this long still means here.
+    static let presentIdleLimit: TimeInterval = 3 * 60
 
-    static func randomThreshold() -> TimeInterval { .random(in: 60...20 * 60) }
+    static func day(of date: Date, calendar: Calendar) -> Date {
+        calendar.startOfDay(for: calendar.date(byAdding: .hour, value: -dayStartHour, to: date) ?? date)
+    }
+
+    static func randomThreshold() -> TimeInterval { .random(in: 60...3 * 60) }
 
     /// Call once per tick. `present` is whether someone is really there to
     /// see a card; only those ticks count. True when the reminder is due.
-    mutating func tick(now: Date, present: Bool, elapsed: TimeInterval, alreadyShownToday: Bool, onTheDay: Bool = false,
+    mutating func tick(now: Date, present: Bool, elapsed: TimeInterval, lastShownAt: Date?, onTheDay: Bool = false,
                        calendar: Calendar = .current, rollThreshold: () -> TimeInterval = BirthdayPacer.randomThreshold) -> Bool {
-        let today = calendar.startOfDay(for: now)
+        let today = Self.day(of: now, calendar: calendar)
         if day != today {
             day = today
             presentSeconds = 0
             threshold = rollThreshold()
         }
-        guard present, !alreadyShownToday else { return false }
+        if let lastShownAt, Self.day(of: lastShownAt, calendar: calendar) == today
+            || now.timeIntervalSince(lastShownAt) < Self.minimumGap { return false }
+        guard present else { return false }
         presentSeconds += elapsed
         return presentSeconds >= (onTheDay ? min(threshold, Self.onTheDaySeconds) : threshold)
     }
