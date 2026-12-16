@@ -994,12 +994,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let icon = NSImage(size: canvasSize, flipped: false) { _ in
             source.draw(in: artworkRect, from: .zero, operation: .sourceOver, fraction: 1)
             if updateAvailable {
-                NSColor.black.setFill()
-                NSBezierPath(ovalIn: NSRect(x: 15.5, y: 13.5, width: 4, height: 4)).fill()
+                // A blue dot means the image can't be a template, so the
+                // butterfly takes the menu bar's text colour by hand.
+                NSColor.labelColor.set()
+                artworkRect.fill(using: .sourceAtop)
+                NSColor.systemBlue.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 14, y: 12, width: 5.5, height: 5.5)).fill()
             }
             return true
         }
-        icon.isTemplate = true
+        icon.isTemplate = !updateAvailable
+        icon.cacheMode = .never   // redrawn when light/dark changes
         icon.accessibilityDescription = updateAvailable ? "Butterfly, update available" : "Butterfly"
         return icon
     }
