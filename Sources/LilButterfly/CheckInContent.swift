@@ -330,7 +330,7 @@ struct CheckInContent {
 
     static func elevenEleven() -> CheckInContent {
         CheckInContent(style: .elevenEleven, question: "make a wish", choices: [
-            CheckInChoice(label: "Made one", replies: ["keeping it safe", "it's on its way", "not telling anyone"]),
+            CheckInChoice(label: "made one", replies: ["keeping it safe", "it's on its way", "not telling anyone"]),
         ])
     }
 

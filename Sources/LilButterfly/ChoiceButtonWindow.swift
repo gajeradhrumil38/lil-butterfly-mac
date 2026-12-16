@@ -48,6 +48,7 @@ final class ChoiceButtonWindow: NSPanel {
         var font: NSFont
         var cornerRadius: CGFloat
         var hasBackground: Bool
+        var borderColor: NSColor? = nil
 
         /// The update reminder's existing look, unchanged.
         static let accentCapsule = Style(
@@ -57,6 +58,18 @@ final class ChoiceButtonWindow: NSPanel {
             cornerRadius: 14,
             hasBackground: true
         )
+
+        /// The 11:11 card's button: a quiet outlined pill in the same ink.
+        static var wishPill: Style {
+            Style(
+                backgroundColor: BubbleView.wishInk.withAlphaComponent(0.12),
+                textColor: BubbleView.wishInk,
+                font: BubbleView.wishFont(size: 13),
+                cornerRadius: 15,
+                hasBackground: true,
+                borderColor: BubbleView.wishInk.withAlphaComponent(0.55)
+            )
+        }
 
         /// Just the label, no fill — for emoji and word choices sitting in
         /// a row of several.
@@ -86,7 +99,8 @@ final class ChoiceButtonWindow: NSPanel {
     // simply unreachable in practice for them.
     static func style(for checkInStyle: CheckInStyle) -> Style {
         switch checkInStyle {
-        case .smilePrompt, .gratitudeTap, .pickAWord, .elevenEleven: return .textChip
+        case .smilePrompt, .gratitudeTap, .pickAWord: return .textChip
+        case .elevenEleven: return .wishPill
         case .birthdayWish: return .accentCapsule
         case .moodPicker, .favoriteColor, .energySlider, .breatheWithMe, .eyeRestReset, .blinkBreak, .birthdayGift: return .plainChip
         }
@@ -94,8 +108,8 @@ final class ChoiceButtonWindow: NSPanel {
 
     static func feedback(for checkInStyle: CheckInStyle) -> Feedback {
         switch checkInStyle {
-        case .smilePrompt, .gratitudeTap, .pickAWord, .elevenEleven: return .selectedChip
-        case .birthdayWish: return .press
+        case .smilePrompt, .gratitudeTap, .pickAWord: return .selectedChip
+        case .birthdayWish, .elevenEleven: return .press
         case .moodPicker, .favoriteColor, .energySlider, .breatheWithMe, .eyeRestReset, .blinkBreak, .birthdayGift: return .scale
         }
     }
@@ -147,7 +161,7 @@ final class ChoiceButtonWindow: NSPanel {
 
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = style.hasBackground
+        hasShadow = style.hasBackground && style.borderColor == nil
         level = .screenSaver
         // Explicit, so the whole frame is clickable and not just the drawn
         // pixels; otherwise a near miss lands in the app behind.
@@ -178,6 +192,8 @@ final class ChoiceButtonWindow: NSPanel {
         button.wantsLayer = true
         button.layer?.cornerRadius = style.cornerRadius
         button.layer?.backgroundColor = style.hasBackground ? style.backgroundColor.cgColor : nil
+        button.layer?.borderColor = style.borderColor?.cgColor
+        button.layer?.borderWidth = style.borderColor == nil ? 0 : 1
         button.target = self
         button.action = #selector(tapped)
         button.onHoverChange = { [weak self] isInside in self?.hoverChanged(isInside) }

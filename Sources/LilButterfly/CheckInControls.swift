@@ -76,15 +76,24 @@ enum CheckInControls {
                 finish(with: checkIn.closingLine ?? CheckInContent.randomBlinkBreakClosingLine())
             }
             return []
-        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift, .elevenEleven:
+        case .elevenEleven:
+            let choice = checkIn.choices[0]
+            var button: ChoiceButtonWindow?
+            button = ChoiceButtonWindow(frame: frame(0), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
+                let reply = choice.replies.randomElement() ?? choice.replies[0]
+                guard answer(choice.label, reply: reply) else { return }
+                bubble.revealReply(reply)
+                bubble.gatherWish { butterfly.carryWish() }
+                // The button has done its job: it goes, leaving the words.
+                button?.fadeOutAndOrderOut(duration: 0.45)
+            }
+            return button.map { [$0] } ?? []
+        case .moodPicker, .smilePrompt, .favoriteColor, .gratitudeTap, .pickAWord, .birthdayWish, .birthdayGift:
             return checkIn.choices.enumerated().map { index, choice in
                 ChoiceButtonWindow(frame: frame(index), title: choice.label, style: ChoiceButtonWindow.style(for: checkIn.style), dismissesOnClick: false, feedback: ChoiceButtonWindow.feedback(for: checkIn.style)) {
                     let reply = choice.replies.randomElement() ?? choice.replies[0]
                     guard answer(choice.label, reply: reply) else { return }
                     bubble.revealReply(reply)
-                    if checkIn.style == .elevenEleven {
-                        bubble.gatherWish { butterfly.carryWish() }
-                    }
                     if let reaction = BubbleView.Reaction.forBirthday(style: checkIn.style, label: choice.label) {
                         bubble.react(reaction, grand: BirthdayReminder.daysUntil(from: Date()) == 0)
                     }

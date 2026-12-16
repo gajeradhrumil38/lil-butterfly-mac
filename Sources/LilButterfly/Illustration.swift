@@ -22,7 +22,7 @@ enum IllustrationKind {
     /// "11:11" written stroke by stroke, with one star passing by.
     case elevenEleven
 
-    var size: CGSize { CGSize(width: self == .elevenEleven ? 58 : 30, height: 30) }
+    var size: CGSize { self == .elevenEleven ? CGSize(width: 104, height: 46) : CGSize(width: 30, height: 30) }
 
     /// Picks an illustration for a plain message from its wording.
     /// Check-in cards decide for themselves (most already animate in
@@ -112,12 +112,10 @@ final class IllustrationView: NSView {
     private var inkLayers: [CAShapeLayer] = []
     private static let ink = NSColor(calibratedRed: 1, green: 0.83, blue: 0.55, alpha: 1).cgColor
 
-    /// Thin, slightly uneven strokes written at an unhurried, uneven pace —
-    /// like a pen, not a font.
+    /// Tall, fine, slightly uneven strokes written at an unhurried pace —
+    /// like a pen, not a font — with three tiny stars resting around them.
     private func buildElevenEleven() {
-        func stroke(_ points: [CGPoint], width: CGFloat = 1.8) -> CAShapeLayer {
-            let path = CGMutablePath()
-            path.addLines(between: points)
+        func stroke(_ path: CGPath, width: CGFloat) -> CAShapeLayer {
             let line = CAShapeLayer()
             line.frame = bounds
             line.path = path
@@ -129,14 +127,39 @@ final class IllustrationView: NSView {
             root.addSublayer(line)
             return line
         }
-        func one(_ x: CGFloat, lean: CGFloat, top: CGFloat) -> CAShapeLayer {
-            stroke([CGPoint(x: x - 4, y: top - 4), CGPoint(x: x + lean, y: top), CGPoint(x: x - lean, y: 6)])
+        /// A flag flicked up into a gently bowed stem.
+        func one(_ x: CGFloat, top: CGFloat, bow: CGFloat) -> CAShapeLayer {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: x - 7, y: top - 8))
+            path.addQuadCurve(to: CGPoint(x: x + 1, y: top), control: CGPoint(x: x - 2, y: top - 5))
+            path.addQuadCurve(to: CGPoint(x: x - 1, y: 5), control: CGPoint(x: x + bow, y: top / 2))
+            return stroke(path, width: 1.6)
         }
-        func dot(_ y: CGFloat) -> CAShapeLayer {
-            stroke([CGPoint(x: 29, y: y), CGPoint(x: 29.3, y: y + 0.2)], width: 2.6)
+        func dot(_ x: CGFloat, _ y: CGFloat) -> CAShapeLayer {
+            let path = CGMutablePath()
+            path.addLines(between: [CGPoint(x: x, y: y), CGPoint(x: x + 0.3, y: y + 0.2)])
+            return stroke(path, width: 3)
         }
-        inkLayers = [one(8, lean: 0.6, top: 24), one(20, lean: 1, top: 23), dot(18), dot(11),
-                     one(40, lean: 0.4, top: 23.5), one(52, lean: 0.9, top: 24.5)]
+        inkLayers = [one(20, top: 41, bow: 1.4), one(39, top: 39.5, bow: -0.6), dot(52, 28), dot(51.5, 15),
+                     one(70, top: 40, bow: 0.8), one(89, top: 41.5, bow: 1.6)]
+        for (centre, reach) in [(CGPoint(x: 4, y: 38), 3.2), (CGPoint(x: 101, y: 12), 2.6), (CGPoint(x: 97, y: 43), 1.8)] as [(CGPoint, CGFloat)] {
+            let star = CAShapeLayer()
+            star.path = Self.spark(reach)
+            star.position = centre
+            star.fillColor = Self.ink
+            star.opacity = 0.55
+            root.addSublayer(star)
+        }
+    }
+
+    /// A four-pointed star with pinched sides.
+    private static func spark(_ reach: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: reach))
+        for point in [CGPoint(x: reach, y: 0), CGPoint(x: 0, y: -reach), CGPoint(x: -reach, y: 0), CGPoint(x: 0, y: reach)] {
+            path.addQuadCurve(to: point, control: .zero)
+        }
+        return path
     }
 
     private func writeElevenEleven(delay: TimeInterval) {
@@ -164,18 +187,13 @@ final class IllustrationView: NSView {
 
         // One small star, one pass, over the top of the card.
         let star = CAShapeLayer()
-        let spark = CGMutablePath()
-        spark.move(to: CGPoint(x: 0, y: 4))
-        for point in [CGPoint(x: 4, y: 0), CGPoint(x: 0, y: -4), CGPoint(x: -4, y: 0), CGPoint(x: 0, y: 4)] {
-            spark.addQuadCurve(to: point, control: .zero)
-        }
-        star.path = spark
+        star.path = Self.spark(4)
         star.fillColor = Self.ink
         star.opacity = 0
         root.addSublayer(star)
         let route = CGMutablePath()
-        route.move(to: CGPoint(x: -6, y: 30))
-        route.addCurve(to: CGPoint(x: 190, y: 27), control1: CGPoint(x: 40, y: 50), control2: CGPoint(x: 120, y: 44))
+        route.move(to: CGPoint(x: -44, y: 22))
+        route.addCurve(to: CGPoint(x: 140, y: 30), control1: CGPoint(x: 0, y: 52), control2: CGPoint(x: 90, y: 54))
         let pass = CAKeyframeAnimation(keyPath: "position")
         pass.path = route
         pass.calculationMode = .paced

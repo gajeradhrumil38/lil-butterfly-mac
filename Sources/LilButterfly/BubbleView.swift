@@ -7,6 +7,24 @@ final class BubbleView: NSView {
     private let dotsContainer = NSView()
     private var didRevealText = false
     private var textBox = CGRect.zero
+    /// The 11:11 card has its own centred layout and serif lettering.
+    private var isWishCard = false
+
+    static let wishInk = NSColor(calibratedRed: 1, green: 0.83, blue: 0.55, alpha: 1)
+
+    static func wishFont(size: CGFloat) -> NSFont {
+        let plain = NSFont.systemFont(ofSize: size)
+        guard let serif = plain.fontDescriptor.withDesign(.serif) else { return plain }
+        return NSFont(descriptor: serif.withSymbolicTraits(.italic), size: size) ?? plain
+    }
+
+    private var textAttributes: [NSAttributedString.Key: Any] {
+        let centred = NSMutableParagraphStyle()
+        centred.alignment = .center
+        return isWishCard
+            ? [.font: Self.wishFont(size: 15), .foregroundColor: NSColor.white.withAlphaComponent(0.92), .paragraphStyle: centred]
+            : [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white]
+    }
 
     /// Classic chat-bubble corner radius (not a full pill). Deliberately well
     /// under half the minimum card height (~36pt for a one-line message) so
@@ -107,7 +125,8 @@ final class BubbleView: NSView {
         alphaValue = 0
 
         label.string = message
-        let font = NSFont.systemFont(ofSize: 13)
+        isWishCard = checkInStyle == .elevenEleven
+        let font = isWishCard ? Self.wishFont(size: 15) : NSFont.systemFont(ofSize: 13)
         label.font = font
         label.textColor = .white
         label.drawsBackground = false
@@ -120,10 +139,7 @@ final class BubbleView: NSView {
         label.textContainer?.widthTracksTextView = false
         label.textContainer?.heightTracksTextView = false
         label.alphaValue = 0 // revealed after the typing-dots beat, see revealText()
-        label.textStorage?.setAttributedString(NSAttributedString(
-            string: message,
-            attributes: [.font: font, .foregroundColor: NSColor.white]
-        ))
+        label.textStorage?.setAttributedString(NSAttributedString(string: message, attributes: textAttributes))
         addSubview(label)
 
         let maxWidth: CGFloat = checkInStyle == .favoriteColor ? 380 : 360
@@ -138,7 +154,7 @@ final class BubbleView: NSView {
         let illustrationColumn: CGFloat = kind.map { $0.size.width + Self.illustrationGap } ?? 0
         // 14pt left inset + 26pt on the right to clear the close (✕) button
         // that sits in the top-right corner (see closeTargetFrame above).
-        let horizontalPadding: CGFloat = 40 + illustrationColumn
+        let horizontalPadding: CGFloat = isWishCard ? 40 : 40 + illustrationColumn
         let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let naturalMeasured = (message as NSString).boundingRect(
             with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
@@ -158,7 +174,7 @@ final class BubbleView: NSView {
         // the text: cards whose text gets replaced live (countdowns,
         // closing lines) were measured against the old text width, and a
         // narrower one would wrap them into a line the fixed height clips.
-        let width = min(maxWidth, max(150, ceil(naturalMeasured.width) + horizontalPadding, minimumChoiceWidth + illustrationColumn))
+        let width = isWishCard ? 224 : min(maxWidth, max(150, ceil(naturalMeasured.width) + horizontalPadding, minimumChoiceWidth + illustrationColumn))
         let textWidth = width - horizontalPadding
 
         // Ask TextKit for the height of the actual laid-out glyphs. Unlike
@@ -179,7 +195,11 @@ final class BubbleView: NSView {
             )
             return max(tallest, ceil(bounds.height))
         }
-        choiceFrames = Self.makeChoiceFrames(labels: choiceLabels, width: width, style: checkInStyle)
+        // One small button in the middle: stretched across the card, its tap
+        // animation pushed it past the edge.
+        choiceFrames = isWishCard
+            ? [CGRect(x: (width - 100) / 2, y: 14, width: 100, height: 30)]
+            : Self.makeChoiceFrames(labels: choiceLabels, width: width, style: checkInStyle)
         let rowCount = choiceFrames.reduce(into: 0) { result, choiceFrame in
             result = max(result, Int((choiceFrame.minY - 10) / (Self.choiceRowHeight + 6)) + 1)
         }
@@ -187,7 +207,11 @@ final class BubbleView: NSView {
         // At least as tall as the illustration, with the text centered
         // beside it when it's a single short line.
         let contentHeight = max(textHeight, kind == nil ? 0 : Self.illustrationSize)
-        let height = contentHeight + 20 + choiceAreaHeight
+        // Wish card, bottom to top: button, words, then the big 11:11.
+        let wishTextY: CGFloat = 54
+        let height = isWishCard
+            ? wishTextY + textHeight + 6 + (kind?.size.height ?? 0) + 14
+            : contentHeight + 20 + choiceAreaHeight
         frame = CGRect(x: 0, y: 0, width: width, height: height)
         effectView.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let radius = min(Self.cornerRadius, height / 2)
@@ -196,18 +220,23 @@ final class BubbleView: NSView {
         effectView.maskImage = Self.roundedMask(radius: radius)
         effectView.layer?.sublayers?.first(where: { $0 is CAGradientLayer })?.frame = effectView.bounds
         let contentY = 10 + choiceAreaHeight
-        textBox = CGRect(x: 14 + illustrationColumn, y: contentY + (contentHeight - textHeight) / 2, width: textWidth, height: textHeight)
+        textBox = isWishCard
+            ? CGRect(x: 20, y: wishTextY, width: textWidth, height: textHeight)
+            : CGRect(x: 14 + illustrationColumn, y: contentY + (contentHeight - textHeight) / 2, width: textWidth, height: textHeight)
         label.isVerticallyResizable = false
         label.frame = textBox
         placeText(message)
         if let kind {
             let art = IllustrationView(kind: kind, size: kind.size)
-            art.setFrameOrigin(CGPoint(x: 14, y: contentY + (contentHeight - Self.illustrationSize) / 2))
+            art.setFrameOrigin(isWishCard
+                ? CGPoint(x: (width - kind.size.width) / 2, y: textBox.maxY + 6)
+                : CGPoint(x: 14, y: contentY + (contentHeight - Self.illustrationSize) / 2))
             addSubview(art)
             illustrationView = art
         }
 
         setUpDots(in: label.frame)
+        if isWishCard { dotsContainer.setFrameOrigin(CGPoint(x: (width - dotsContainer.frame.width) / 2, y: dotsContainer.frame.minY)) }
         addSubview(dotsContainer)
     }
 
@@ -322,10 +351,7 @@ final class BubbleView: NSView {
 
     /// Sets the label's text and centers it in the space reserved for it.
     private func placeText(_ text: String) {
-        label.textStorage?.setAttributedString(NSAttributedString(
-            string: text,
-            attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white]
-        ))
+        label.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: textAttributes))
         guard let textContainer = label.textContainer, let layoutManager = label.layoutManager else { return }
         layoutManager.ensureLayout(for: textContainer)
         let height = min(textBox.height, ceil(layoutManager.usedRect(for: textContainer).height))
